@@ -1,0 +1,41 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python / IDE / OS
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local data and backups (never commit)
+data/
+*.xlsx
+*.xls
+*.csv
+*.pdf
+*.docx
+*.parquet
+*.gpkg
+*.tif
+*.dump
+*.sql
+!db/rag_schema.sql
+!db/smoke_test.sql
+
+# Model weights and caches
+models/
+*.pt
+*.safetensors
+*.onnx
+*.bin
+*.pth
+*.ckpt
+*.gguf
+*.h5
+!deploy/db/initdb/*.sql
