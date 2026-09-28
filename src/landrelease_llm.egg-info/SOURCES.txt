@@ -1,0 +1,10 @@
+LICENSE
+NOTICE
+README.md
+pyproject.toml
+src/landrelease_llm/__init__.py
+src/landrelease_llm.egg-info/PKG-INFO
+src/landrelease_llm.egg-info/SOURCES.txt
+src/landrelease_llm.egg-info/dependency_links.txt
+src/landrelease_llm.egg-info/requires.txt
+src/landrelease_llm.egg-info/top_level.txt

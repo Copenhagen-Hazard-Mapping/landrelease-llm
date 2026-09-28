@@ -25,6 +25,7 @@ data/
 *.tif
 *.dump
 *.sql
+!db/migrations/*.sql
 !db/rag_schema.sql
 !db/smoke_test.sql
 
@@ -39,3 +40,6 @@ models/
 *.gguf
 *.h5
 !deploy/db/initdb/*.sql
+
+# Feature specs — local working material, never published.
+specs/

@@ -1,0 +1,56 @@
+[project]
+name = "landrelease-llm"
+version = "0.1.0"
+description = "Retrieval and extraction over mine-action documents for Copenhagen Hazard Mapping, backed by PostgreSQL"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [
+    { name = "Gerrit Tombrink" },
+    { name = "Copenhagen Hazard Mapping" }
+]
+
+# Floors are the lowest version uv.lock resolves for any supported Python; each direct dependency
+# locks a single version for all of them. The lock stays the real pin: install with
+# `uv sync --locked` for a hash-verified environment. The floors exist so that a plain
+# `pip install .` cannot silently resolve to a years-old release.
+dependencies = [
+    "psycopg[binary]>=3.3.6",
+    "pgvector>=0.5.0",
+    "sqlalchemy>=2.1.1",
+    "alembic>=1.20.0",
+    "python-dotenv>=1.2.3",
+    "pydantic>=2.13.5",
+    "mistralai>=2.10.1"
+]
+
+[project.optional-dependencies]
+# BGE-M3 embeddings, run on the owner's Mac.
+embeddings = ["sentence-transformers>=6.1.0"]
+# Retrieval metrics.
+eval = ["ranx>=0.3.21"]
+dev = ["pytest>=9.1.1", "ruff>=0.16.9"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+extend-select = ["E", "W", "C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["db: needs the owner's local test container on 127.0.0.1:5433"]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"

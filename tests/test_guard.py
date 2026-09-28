@@ -1,0 +1,129 @@
+# Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+"""The guard in front of every test connection, and where connection URLs come from.
+
+No database: nothing here opens a connection.
+"""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from landrelease_llm import database
+from landrelease_llm.database import ConfigError, GuardError
+
+
+def test_database_not_ending_in_test_is_refused_naming_it() -> None:
+    with pytest.raises(GuardError) as excinfo:
+        database.guard_test_url("postgresql://u:secret-pw@localhost:5433/landrelease")
+    assert "'landrelease'" in str(excinfo.value)
+    assert "secret-pw" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("url", "named"),
+    [
+        ("postgresql://u@db.example.org:5433/x_test", "'db.example.org'"),
+        ("postgresql://u@localhost:5433/x_test?host=db.example.org", "'db.example.org'"),
+        ("postgresql://u@localhost:5433,db.example.org:5433/x_test", "'localhost,db.example.org'"),
+        ("postgresql://u@localhost:5433/x_test?hostaddr=REMOVED", "'hostaddr'"),
+        ("postgresql://u@localhost:5433/x_test?service=prod", "'service'"),
+    ],
+)
+def test_non_loopback_host_is_refused_naming_it(url: str, named: str) -> None:
+    with pytest.raises(GuardError) as excinfo:
+        database.guard_test_url(url)
+    assert named in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u@localhost:5433/x_test",
+        "postgresql://u@127.0.0.1:5433/x_test",
+        "postgresql://u@[::1]:5433/x_test",
+    ],
+)
+def test_loopback_host_on_5433_with_test_database_passes(url: str) -> None:
+    assert database.guard_test_url(url) is None
+
+
+def test_port_5432_is_refused_naming_it() -> None:
+    with pytest.raises(GuardError) as excinfo:
+        database.guard_test_url("postgresql://u@localhost:5432/x_test")
+    assert "'5432'" in str(excinfo.value)
+
+
+def test_other_port_is_refused_naming_it() -> None:
+    with pytest.raises(GuardError) as excinfo:
+        database.guard_test_url("postgresql://u@localhost:5434/x_test")
+    assert "'5434'" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("url", "named"),
+    [
+        ("postgresql://u@%2Ftmp:5433/x_test", "'/tmp'"),
+        ("postgresql:///x_test?port=5433", "no host"),
+        ("postgresql://u@localhost/x_test", "no port"),
+        ("postgresql://u@localhost:5433", "no database"),
+    ],
+)
+def test_socket_path_or_omitted_part_is_refused_naming_it(url: str, named: str) -> None:
+    with pytest.raises(GuardError) as excinfo:
+        database.guard_test_url(url)
+    assert named in str(excinfo.value)
+
+
+def test_env_file_gives_both_test_urls_and_leaves_environment_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("TEST_ADMIN_DATABASE_URL", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "TEST_DATABASE_URL=postgresql://u@127.0.0.1:5433/landrelease_llm_test\n"
+        "TEST_ADMIN_DATABASE_URL=postgresql://u@127.0.0.1:5433/landrelease_llm_admin_test\n"
+    )
+    before = dict(os.environ)
+
+    env = database.read_env_file(env_file)
+
+    assert database.require_test_url(env, "TEST_DATABASE_URL") == "postgresql://u@127.0.0.1:5433/landrelease_llm_test"
+    assert database.require_test_url(env, "TEST_ADMIN_DATABASE_URL") == (
+        "postgresql://u@127.0.0.1:5433/landrelease_llm_admin_test"
+    )
+    assert dict(os.environ) == before
+    with pytest.raises(ConfigError) as excinfo:
+        database.require_test_url(database.read_env_file(tmp_path / "missing.env"), "TEST_DATABASE_URL")
+    assert "TEST_DATABASE_URL" in str(excinfo.value)
+
+
+def test_database_url_key_in_env_file_is_refused_naming_it(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "TEST_DATABASE_URL=postgresql://u@127.0.0.1:5433/landrelease_llm_test\n"
+        "DATABASE_URL=postgresql://u:prod-pw@db.example.org:5432/landrelease\n"
+    )
+    with pytest.raises(ConfigError) as excinfo:
+        database.read_env_file(env_file)
+    assert "DATABASE_URL" in str(excinfo.value)
+    assert "prod-pw" not in str(excinfo.value)
+
+
+def test_alembic_url_is_the_guarded_test_url_by_default_and_production_only_from_environment() -> None:
+    env = {"TEST_DATABASE_URL": "postgresql://u@localhost:5433/landrelease_llm_test"}
+    production = "postgresql://u@db.example.org:5432/landrelease"
+
+    assert database.alembic_url(None, env, {}) == "postgresql://u@localhost:5433/landrelease_llm_test"
+    with pytest.raises(GuardError):
+        database.alembic_url(None, {"TEST_DATABASE_URL": production}, {})
+    assert database.alembic_url("production", env, {"DATABASE_URL": production}) == production
+    with pytest.raises(ConfigError) as excinfo:
+        database.alembic_url("production", {**env, "DATABASE_URL": production}, {})
+    assert "DATABASE_URL" in str(excinfo.value)
+    with pytest.raises(ConfigError) as excinfo:
+        database.alembic_url("staging", env, {})
+    assert "'staging'" in str(excinfo.value)
