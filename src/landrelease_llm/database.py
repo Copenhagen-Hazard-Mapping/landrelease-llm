@@ -1,11 +1,14 @@
 # Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
 # SPDX-License-Identifier: Apache-2.0
 
-"""Where connection URLs come from, and the guard in front of every test connection.
+"""Where connection URLs come from, and the guards in front of every local connection.
 
-The test URLs come from `.env` and name the owner's local test container only; the guard refuses
-anything but a loopback host, port 5433 and a database whose name ends in `_test`. The production
-URL comes only from the process environment, set by the owner for the production steps.
+The test and development URLs come from `.env` and name the owner's local test container only:
+loopback host, port 5433. The test guard admits only a database whose name ends in `_test`; the
+local guard admits, besides those, exactly the persistent development database
+`landrelease_llm_dev` (P2). The test setup uses the test guard, so it can never create or drop the
+development database. The production URL comes only from the process environment, set by the
+owner for the production steps.
 
 This module opens no connection and never writes to the process environment. Error messages name
 the offending value but never the password.
@@ -21,6 +24,9 @@ TEST_URL_KEY = "TEST_DATABASE_URL"
 TEST_ADMIN_URL_KEY = "TEST_ADMIN_DATABASE_URL"
 PRODUCTION_URL_KEY = "DATABASE_URL"
 PRODUCTION_TARGET = "production"
+DEV_URL_KEY = "DEV_DATABASE_URL"
+DEV_TARGET = "dev"
+DEV_DATABASE_NAME = "landrelease_llm_dev"
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -78,6 +84,28 @@ def guard_test_url(url: str) -> None:
     _check_database(params)
 
 
+def _check_local_database(params: Mapping[str, str]) -> None:
+    name = params.get("dbname")
+    if name is None:
+        raise GuardError(f"local URL names no database; name '{DEV_DATABASE_NAME}' or one ending in '_test'")
+    if name != DEV_DATABASE_NAME and not name.endswith(TEST_DATABASE_SUFFIX):
+        raise GuardError(
+            f"local URL database '{name}' is neither '{DEV_DATABASE_NAME}' nor ends in '{TEST_DATABASE_SUFFIX}'"
+        )
+
+
+def guard_local_url(url: str) -> None:
+    """Refuse a URL that is not the local test container's development or a test database.
+
+    Loopback host and port 5433 as for `guard_test_url`; the database is `landrelease_llm_dev` or
+    ends in `_test`. Never used by the test setup, which keeps `guard_test_url`.
+    """
+    params = conninfo_to_dict(url)
+    _check_host(params)
+    _check_port(params)
+    _check_local_database(params)
+
+
 def guard_connection(host: str | None, port: int | str | None, dbname: str | None) -> None:
     """Refuse an open connection that is not the local test container, judged by what it is
     connected to (libpq's `ConnectionInfo`), not by the URL it was opened with.
@@ -109,6 +137,15 @@ def require_test_url(env: Mapping[str, str], key: str) -> str:
     return url
 
 
+def require_dev_url(env: Mapping[str, str]) -> str:
+    """Return `DEV_DATABASE_URL` from `.env`, guarded by the local guard; refuse if it is absent."""
+    url = env.get(DEV_URL_KEY)
+    if not url:
+        raise ConfigError(f"{DEV_URL_KEY} is not set in .env; see .env.example")
+    guard_local_url(url)
+    return url
+
+
 def production_url(environ: Mapping[str, str]) -> str:
     """Return `DATABASE_URL` from the process environment `environ`; refuse if it is absent.
 
@@ -121,13 +158,16 @@ def production_url(environ: Mapping[str, str]) -> str:
 
 
 def alembic_url(target: str | None, env: Mapping[str, str], environ: Mapping[str, str]) -> str:
-    """The URL Alembic connects to: the guarded test URL, or production for target 'production'.
+    """The URL Alembic connects to: by default the guarded test URL; for target 'dev' the guarded
+    development URL; for target 'production' production.
 
     `env` is the content of `.env`; `environ` the process environment. Production is read from
     `environ` only, never from `env`.
     """
     if target is None:
         return require_test_url(env, TEST_URL_KEY)
-    if target != PRODUCTION_TARGET:
-        raise ConfigError(f"unknown target '{target}'; the only one is '{PRODUCTION_TARGET}'")
-    return production_url(environ)
+    if target == DEV_TARGET:
+        return require_dev_url(env)
+    if target == PRODUCTION_TARGET:
+        return production_url(environ)
+    raise ConfigError(f"unknown target '{target}'; the targets are '{DEV_TARGET}' and '{PRODUCTION_TARGET}'")

@@ -3,8 +3,9 @@
 
 """Alembic environment: which database, and where the version table lives.
 
-By default the guarded `TEST_DATABASE_URL` from `.env`; with `-x target=production`, which only the
-owner passes, `DATABASE_URL` from the process environment. The URL is handed to psycopg exactly as
+By default the guarded `TEST_DATABASE_URL` from `.env`; with `-x target=dev` the guarded
+`DEV_DATABASE_URL` from `.env`; with `-x target=production`, which only the owner passes,
+`DATABASE_URL` from the process environment. The URL is handed to psycopg exactly as
 the guard judged it, never re-parsed. The version table is `rag.alembic_version`; schema `rag` is
 created first if absent (it exists on production). Offline (SQL script) mode is not supported.
 """

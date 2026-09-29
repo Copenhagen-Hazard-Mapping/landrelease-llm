@@ -127,3 +127,61 @@ def test_alembic_url_is_the_guarded_test_url_by_default_and_production_only_from
     with pytest.raises(ConfigError) as excinfo:
         database.alembic_url("staging", env, {})
     assert "'staging'" in str(excinfo.value)
+
+
+# The persistent development database (P2, option b): exactly one extra name, loopback and 5433 only.
+DEV_URL = "postgresql://u@localhost:5433/landrelease_llm_dev"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        DEV_URL,
+        "postgresql://u@127.0.0.1:5433/landrelease_llm_dev",
+        "postgresql://u@[::1]:5433/landrelease_llm_dev",
+        "postgresql://u@localhost:5433/x_test",
+    ],
+)
+def test_local_guard_admits_the_development_database_and_test_databases(url: str) -> None:
+    assert database.guard_local_url(url) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["landrelease", "landrelease_llm_dev2", "landrelease_llm_devel", "xlandrelease_llm_dev", "landrelease_llm_DEV"],
+)
+def test_local_guard_still_refuses_every_other_name_without_test(name: str) -> None:
+    with pytest.raises(GuardError) as excinfo:
+        database.guard_local_url(f"postgresql://u@localhost:5433/{name}")
+    assert f"'{name}'" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("url", "named"),
+    [
+        ("postgresql://u@db.example.org:5433/landrelease_llm_dev", "'db.example.org'"),
+        ("postgresql://u@localhost:5432/landrelease_llm_dev", "'5432'"),
+        ("postgresql://u@%2Ftmp:5433/landrelease_llm_dev", "'/tmp'"),
+    ],
+)
+def test_development_database_on_another_host_or_port_is_refused(url: str, named: str) -> None:
+    with pytest.raises(GuardError) as excinfo:
+        database.guard_local_url(url)
+    assert named in str(excinfo.value)
+
+
+def test_test_setup_refuses_the_development_database() -> None:
+    with pytest.raises(GuardError) as excinfo:
+        database.guard_test_url(DEV_URL)
+    assert "'landrelease_llm_dev'" in str(excinfo.value)
+    with pytest.raises(GuardError):
+        database.require_test_url({"TEST_DATABASE_URL": DEV_URL}, "TEST_DATABASE_URL")
+
+
+def test_alembic_dev_target_is_the_guarded_development_url() -> None:
+    assert database.alembic_url("dev", {"DEV_DATABASE_URL": DEV_URL}, {}) == DEV_URL
+    with pytest.raises(GuardError):
+        database.alembic_url("dev", {"DEV_DATABASE_URL": "postgresql://u@localhost:5432/landrelease_llm_dev"}, {})
+    with pytest.raises(ConfigError) as excinfo:
+        database.alembic_url("dev", {}, {"DEV_DATABASE_URL": DEV_URL})
+    assert "DEV_DATABASE_URL" in str(excinfo.value)
