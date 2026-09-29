@@ -10,6 +10,8 @@ backed by PostgreSQL.
 - pgvector (tested with 0.8.6) (dense retrieval, HNSW)
 - pg_textsearch 1.4 (tested with 1.4.0) (BM25 keyword retrieval, one index per language)
 - Reciprocal rank fusion of dense, BM25 and concept-based results
+- Python 3.14 (`.python-version`), the same version as LandRelease. `pyproject.toml` allows
+  Python >= 3.11, but the tests have run on 3.14 only so far; the 3.11 floor is not yet tested.
 
 ## Repository layout
 

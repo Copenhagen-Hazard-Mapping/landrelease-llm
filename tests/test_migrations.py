@@ -17,6 +17,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from catalog import snapshot
+from sqlalchemy.exc import IntegrityError
 
 from landrelease_llm.database import GuardError
 
@@ -70,6 +71,13 @@ def _snapshot(url: str) -> dict[str, list[tuple[str, ...]]]:
 def _rows(url: str, query: str) -> list[tuple]:
     with psycopg.connect(url, connect_timeout=5) as conn:
         return conn.execute(query).fetchall()
+
+
+def _execute(url: str, *statements: str) -> None:
+    """Run the statements in one transaction and commit it."""
+    with psycopg.connect(url, connect_timeout=5) as conn:
+        for statement in statements:
+            conn.execute(statement)
 
 
 class _FakeOp:
@@ -157,3 +165,129 @@ def test_downgrade_base_leaves_only_an_empty_rag_alembic_version(
     assert after["relations"] == [("rag", "alembic_version", "r")]
     assert after["functions"] == []
     assert _rows(empty_database_url, "SELECT count(*) FROM rag.alembic_version") == [(0,)]
+
+
+# db/migrations/002_multilingual.sql:134-138, verbatim.
+VERIFICATION_QUERY_002 = """SELECT conrelid::regclass AS table_name, conname
+FROM pg_constraint
+WHERE contype = 'c'
+  AND conrelid::regclass::text IN ('rag.document', 'rag.chunk', 'ontology.concept_label')
+  AND pg_get_constraintdef(oid) ILIKE '%lang%';"""
+
+TEST_SCHEME = "INSERT INTO ontology.scheme (id, title) VALUES ('t', 'Test vocabulary')"
+TEST_CONCEPT_0001 = (
+    "INSERT INTO ontology.concept (id, scheme_id, kind, pref_label_en, definition_en, definition_ar, path, depth) "
+    "VALUES ('T-1', 't', 'entity', 'Test concept', 'A test definition.', 'تعريف تجريبي', '{Test concept}', 1)"
+)
+TEST_DOCUMENT = (
+    "INSERT INTO rag.document (sha256, source_uri, lang, parser, parser_version) "
+    "VALUES ('test-sha', 'test://doc', '{lang}', 'manual', '0')"
+)
+
+
+@pytest.mark.db
+def test_002_verification_query_finds_three_language_checks_at_0001_and_none_at_0002(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    command.upgrade(alembic_config, "0001")
+    assert sorted(_rows(empty_database_url, VERIFICATION_QUERY_002)) == [
+        ("ontology.concept_label", "concept_label_lang_check"),
+        ("rag.chunk", "chunk_lang_check"),
+        ("rag.document", "document_lang_check"),
+    ]
+
+    command.upgrade(alembic_config, "0002")
+    assert _rows(empty_database_url, VERIFICATION_QUERY_002) == []
+
+
+@pytest.mark.db
+def test_upgrade_0002_registers_five_languages_with_sorani_inactive(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    command.upgrade(alembic_config, "0002")
+
+    query = "SELECT code, name, script, ts_config::text, active FROM ref.language ORDER BY code"
+    assert _rows(empty_database_url, query) == [
+        ("ar", "Arabic", "Arab", "arabic", True),
+        ("ckb", "Central Kurdish (Sorani)", "Arab", "simple", False),
+        ("en", "English", "Latn", "english", True),
+        ("mul", "Multiple languages", None, "simple", True),
+        ("und", "Undetermined / neutral", None, "simple", True),
+    ]
+
+
+@pytest.mark.db
+def test_document_language_mixed_becomes_mul_at_0002_and_mixed_again_after_downgrade(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    command.upgrade(alembic_config, "0001")
+    _execute(empty_database_url, TEST_DOCUMENT.format(lang="mixed"))
+
+    command.upgrade(alembic_config, "0002")
+    assert _rows(empty_database_url, "SELECT lang FROM rag.document") == [("mul",)]
+
+    command.downgrade(alembic_config, "0001")
+    assert _rows(empty_database_url, "SELECT lang FROM rag.document") == [("mixed",)]
+
+
+@pytest.mark.db
+def test_definitions_move_to_concept_definition_at_0002_and_back_to_columns_after_downgrade(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    command.upgrade(alembic_config, "0001")
+    _execute(empty_database_url, TEST_SCHEME, TEST_CONCEPT_0001)
+
+    command.upgrade(alembic_config, "0002")
+    assert _rows(
+        empty_database_url, "SELECT concept_id, lang, definition FROM ontology.concept_definition ORDER BY lang"
+    ) == [("T-1", "ar", "تعريف تجريبي"), ("T-1", "en", "A test definition.")]
+
+    command.downgrade(alembic_config, "0001")
+    assert _rows(empty_database_url, "SELECT id, definition_en, definition_ar FROM ontology.concept") == [
+        ("T-1", "A test definition.", "تعريف تجريبي")
+    ]
+
+
+@pytest.mark.db
+def test_downgrade_0001_from_0002_restores_the_0001_catalog(empty_database_url: str, alembic_config: Config) -> None:
+    command.upgrade(alembic_config, "0001")
+    at_0001 = _snapshot(empty_database_url)
+
+    command.upgrade(alembic_config, "0002")
+    command.downgrade(alembic_config, "0001")
+
+    assert _snapshot(empty_database_url) == at_0001
+
+
+@pytest.mark.db
+def test_downgrade_0001_refuses_a_definition_in_another_language_naming_it(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    command.upgrade(alembic_config, "0001")
+    _execute(empty_database_url, TEST_SCHEME, TEST_CONCEPT_0001)
+    command.upgrade(alembic_config, "0002")
+    _execute(
+        empty_database_url,
+        "INSERT INTO ontology.concept_definition (concept_id, lang, definition) VALUES ('T-1', 'ckb', 'پێناسە')",
+    )
+
+    with pytest.raises(RuntimeError) as excinfo:
+        command.downgrade(alembic_config, "0001")
+
+    assert "'T-1'" in str(excinfo.value)
+    assert "'ckb'" in str(excinfo.value)
+    assert _rows(empty_database_url, "SELECT version_num FROM rag.alembic_version") == [("0002",)]
+
+
+@pytest.mark.db
+def test_downgrade_0001_refuses_a_document_language_the_old_check_does_not_allow(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    command.upgrade(alembic_config, "0002")
+    _execute(empty_database_url, TEST_DOCUMENT.format(lang="und"))
+
+    with pytest.raises(IntegrityError) as excinfo:
+        command.downgrade(alembic_config, "0001")
+
+    assert "document_lang_check" in str(excinfo.value)
+    assert _rows(empty_database_url, "SELECT version_num FROM rag.alembic_version") == [("0002",)]
