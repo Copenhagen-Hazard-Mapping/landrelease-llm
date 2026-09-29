@@ -43,3 +43,4 @@ models/
 
 # Feature specs — local working material, never published.
 specs/
+*.egg-info/
