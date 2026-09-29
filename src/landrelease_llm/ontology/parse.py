@@ -15,7 +15,7 @@ Deliberately not here: which labels may tag (P2 group 3), reading files, writing
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 Row = Mapping[str, object]
@@ -246,12 +246,12 @@ def _disagreements(row: Row, concept: Concept, facets: Mapping[str, set[str]], r
     return found
 
 
-def _by_name(concepts: Sequence[Concept], kind: str) -> dict[str, list[Concept]]:
-    """Concepts of `kind` by normalised pref label; a name may map to several."""
+def _by_name(concepts: Sequence[Concept], kind: str, key: Callable[[str], str]) -> dict[str, list[Concept]]:
+    """Concepts of `kind` by `key(pref label)`; a name may map to several."""
     by_name: dict[str, list[Concept]] = {}
     for concept in concepts:
         if concept.kind == kind:
-            by_name.setdefault(normalise(concept.pref_label), []).append(concept)
+            by_name.setdefault(key(concept.pref_label), []).append(concept)
     return by_name
 
 
@@ -266,16 +266,20 @@ def _facet_sets(facets: Sequence[Facet]) -> dict[str, dict[str, set[str]]]:
 def attach_synonyms(parsed: Parsed, rows: Sequence[Row], rule: Mapping, lang: str) -> Parsed:
     """Attach synonym rows to concepts of `match_kind` through their canonical name.
 
-    A canonical name matching no concept or several is reported, never guessed. A label equal to
+    The name is matched exactly first; only a name with no exact match is compared normalised
+    (owner, 2026-09-29, G5.1). A canonical name matching no concept or several is reported, never
+    guessed. A label equal to
     the concept's pref label once normalised is not stored again; a second label normalising to
     one already attached is reported and kept once. The label type is CHM's value, unchanged.
     """
-    by_name, facets = _by_name(parsed.concepts, rule["match_kind"]), _facet_sets(parsed.facets)
+    exact = _by_name(parsed.concepts, rule["match_kind"], str.strip)
+    by_name = _by_name(parsed.concepts, rule["match_kind"], normalise)
+    facets = _facet_sets(parsed.facets)
     labels, issues = list(parsed.labels), list(parsed.issues)
     attached = {(lb.concept_id, lb.label_norm): lb.label for lb in labels}
     for row in rows:
         name, label = _text(row, rule["canonical"]) or "", _text(row, rule["label"]) or ""
-        matches = by_name.get(normalise(name), [])
+        matches = exact.get(name) or by_name.get(normalise(name), [])
         if len(matches) != 1:
             count = "no concept" if not matches else f"{len(matches)} concepts"
             issues.append(f"canonical name {name!r} matches {count}; its synonym {label!r} is not attached")

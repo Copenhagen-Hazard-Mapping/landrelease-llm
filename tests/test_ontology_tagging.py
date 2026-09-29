@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from landrelease_llm.database import ConfigError
-from landrelease_llm.ontology.report import report_dir, write_report
+from landrelease_llm.ontology.report import excluded_flag_counts, report_dir, write_report
 from landrelease_llm.ontology.rules import load_allowlist
 from landrelease_llm.ontology.tagging import Candidate, allowlist_issues, decide
 
@@ -108,3 +108,14 @@ def test_the_report_is_one_json_file_in_the_report_directory(tmp_path: Path) -> 
     assert path == tmp_path / "ontology" / "ontology-import-20260929T120000Z.json"
     assert json.loads(path.read_text(encoding="utf-8")) == report
     assert [p.name for p in (tmp_path / "ontology").iterdir()] == ["ontology-import-20260929T120000Z.json"]
+
+
+def test_excluded_labels_are_counted_by_their_flag_in_the_database() -> None:
+    excluded = [
+        {"concept_id": "s:a", "label": "PMN", "reason": "shorter than 4 characters"},
+        {"concept_id": "s:b", "label": "1234", "reason": "purely numeric"},
+        {"concept_id": "s:c", "label": "Gone", "reason": "ambiguous"},
+    ]
+    flags = {("s:a", "PMN"): False, ("s:b", "1234"): True, ("s:d", "Other"): True}
+
+    assert excluded_flag_counts(excluded, flags) == {"listed": 3, "false": 1, "true": 1, "missing": 1}

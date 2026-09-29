@@ -9,7 +9,7 @@ nothing else is written there.
 """
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from landrelease_llm.database import ENV_FILE, ConfigError
@@ -35,3 +35,20 @@ def write_report(directory: Path, report: Mapping[str, object], stamp: str) -> P
     path = directory / f"ontology-import-{stamp}.json"
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def excluded_flag_counts(
+    excluded: Sequence[Mapping[str, str]], flags: Mapping[tuple[str, str], bool]
+) -> dict[str, int]:
+    """How the labels a report lists as not taggable stand in the database (VP.3).
+
+    `flags` maps (concept ID, label) to `use_for_tagging`. Counts only: listed, false, true, and
+    missing from the database. VP.3 holds when `true` and `missing` are both 0.
+    """
+    states = [flags.get((entry["concept_id"], entry["label"])) for entry in excluded]
+    return {
+        "listed": len(states),
+        "false": sum(state is False for state in states),
+        "true": sum(state is True for state in states),
+        "missing": sum(state is None for state in states),
+    }

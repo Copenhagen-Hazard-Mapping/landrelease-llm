@@ -357,3 +357,30 @@ def test_the_synonym_workbook_gets_a_scheme_row_of_its_own_with_file_name_and_ch
     checksum = hashlib.sha256((tmp_path / "S.xlsx").read_bytes()).hexdigest()
     assert astuple(ontology.schemes[-1]) == ("t-mine-synonyms", "Test mine synonyms", "S.xlsx", checksum)
     assert all(c.scheme_id != "t-mine-synonyms" for part in ontology.parts for c in part.concepts)
+
+
+def test_an_exact_canonical_name_wins_over_names_that_only_coincide_once_normalised() -> None:
+    mines = parse_landmine(
+        _mine_rows((1, "LandMine"), (2, "AP Mine"), (3, "PMN-2 Mine"), (2, "AT Mine"), (3, "PMN 2 mine")),
+        LANDMINE_RULE,
+        [],
+        LANG,
+    )
+    plain = {"Level 2": None, "target_class": None}
+
+    parsed = attach_synonyms(
+        mines,
+        [
+            _synonym("PMN-2 Mine", "PMN2", "t", **plain),
+            _synonym("PMN 2 mine", "PMN two", "t", **plain),
+            _synonym("pmn-2  MINE", "X2", "t", **plain),
+        ],
+        SYNONYM_RULE,
+        LANG,
+    )
+
+    assert [(lb.concept_id, lb.label) for lb in parsed.labels if lb.label_type != "pref"] == [
+        ("t-mine:landmine|ap mine|pmn 2 mine", "PMN2"),
+        ("t-mine:landmine|at mine|pmn 2 mine", "PMN two"),
+    ]
+    assert parsed.issues == ["canonical name 'pmn-2  MINE' matches 2 concepts; its synonym 'X2' is not attached"]

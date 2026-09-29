@@ -1,7 +1,8 @@
 # Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
 # SPDX-License-Identifier: Apache-2.0
 
-"""Importing the ontology into the database: first import, re-import, renames, disappearing concepts.
+"""Importing the ontology into the database: first import, re-import, renames, disappearing concepts,
+and the tagging flags written after an import.
 
 Synthetic workbooks only, written to a temporary directory; the database is the test database at
 revision 0003.
