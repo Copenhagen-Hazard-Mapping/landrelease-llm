@@ -109,6 +109,17 @@ def require_test_url(env: Mapping[str, str], key: str) -> str:
     return url
 
 
+def production_url(environ: Mapping[str, str]) -> str:
+    """Return `DATABASE_URL` from the process environment `environ`; refuse if it is absent.
+
+    Never read from `.env`: the owner sets it in the owner's own shell for the production steps.
+    """
+    url = environ.get(PRODUCTION_URL_KEY)
+    if not url:
+        raise ConfigError(f"{PRODUCTION_URL_KEY} is not set in the process environment; set it in your own shell")
+    return url
+
+
 def alembic_url(target: str | None, env: Mapping[str, str], environ: Mapping[str, str]) -> str:
     """The URL Alembic connects to: the guarded test URL, or production for target 'production'.
 
@@ -119,7 +130,4 @@ def alembic_url(target: str | None, env: Mapping[str, str], environ: Mapping[str
         return require_test_url(env, TEST_URL_KEY)
     if target != PRODUCTION_TARGET:
         raise ConfigError(f"unknown target '{target}'; the only one is '{PRODUCTION_TARGET}'")
-    url = environ.get(PRODUCTION_URL_KEY)
-    if not url:
-        raise ConfigError(f"target '{PRODUCTION_TARGET}' needs {PRODUCTION_URL_KEY} in the process environment")
-    return url
+    return production_url(environ)

@@ -16,13 +16,20 @@ backed by PostgreSQL.
 ## Repository layout
 
 ```
+pyproject.toml      packaging (uv); uv.lock pins versions, .python-version the interpreter
+alembic.ini         Alembic configuration (no database URL in it)
+migrations/         Alembic environment and revisions 0001-0003
+src/landrelease_llm/  the package
+tests/              pytest; tests marked `db` need the local test database
+scripts/            tools run by the owner, e.g. check_production_baseline.py
 deploy/db/          Docker image and compose file for the database
   Dockerfile        PostGIS 18-3.6 + pgvector + pg_textsearch
   docker-compose.yml
   initdb/           scripts run once on an empty data volume
 db/
-  rag_schema.sql    schemas `rag` and `ontology`
-  smoke_test.sql    checks for a throwaway test container only
+  rag_schema.sql    schemas `rag` and `ontology`; the baseline of revision 0001
+  migrations/       002_multilingual.sql, the source of revision 0002
+  smoke_test.sql    run by the test suite against the local test database
 ```
 
 ## Database setup

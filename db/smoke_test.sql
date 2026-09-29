@@ -17,7 +17,7 @@ SELECT * FROM ontology.descendants('T-001');
 
 -- 3. One document, two chunks (EN + AR), random embeddings
 INSERT INTO rag.document (sha256, source_uri, lang, parser, parser_version)
-VALUES ('test-sha', 'test://doc1', 'mixed', 'manual', '0');
+VALUES ('test-sha', 'test://doc1', 'mul', 'manual', '0');
 
 INSERT INTO rag.chunk (document_id, seq, lang, content, content_norm)
 SELECT id, 1, 'en', 'Suspected hazardous area near the irrigation canal.',

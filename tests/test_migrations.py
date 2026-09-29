@@ -16,9 +16,10 @@ import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
-from catalog import snapshot
+from psycopg import errors
 from sqlalchemy.exc import IntegrityError
 
+from landrelease_llm.catalog import snapshot
 from landrelease_llm.database import GuardError
 
 REPO = Path(__file__).resolve().parents[1]
@@ -291,3 +292,226 @@ def test_downgrade_0001_refuses_a_document_language_the_old_check_does_not_allow
 
     assert "document_lang_check" in str(excinfo.value)
     assert _rows(empty_database_url, "SELECT version_num FROM rag.alembic_version") == [("0002",)]
+
+
+# Revision 0003. The seed gives one document with three chunks (offsets set), three concepts, three
+# roles and one extraction run; ids are the first identities of a fresh database.
+SEED_0003 = (
+    "INSERT INTO ontology.scheme (id, title) VALUES ('t', 'Test vocabulary')",
+    (
+        "INSERT INTO ontology.concept (id, scheme_id, kind, pref_label_en, path, depth) VALUES "
+        "('C-EVENT', 't', 'enum', 'Mine incident', '{Mine incident}', 1), "
+        "('C-OUTCOME', 't', 'enum', 'Injury', '{Injury}', 1), "
+        "('C-ORDNANCE', 't', 'entity', 'Anti-personnel mine', '{Anti-personnel mine}', 1)"
+    ),
+    (
+        "INSERT INTO rag.concept_role (id, description) VALUES "
+        "('event_class', 'what happened'), ('outcome', 'what it caused'), ('ordnance_type', 'what was involved')"
+    ),
+    (
+        "INSERT INTO rag.document (sha256, source_uri, lang, parser, parser_version) "
+        "VALUES ('test-sha', 'test://doc', 'en', 'manual', '0')"
+    ),
+    (
+        "INSERT INTO rag.chunk (document_id, seq, lang, content, content_norm, char_start, char_end) "
+        "SELECT d.id, s, 'en', 'Chunk ' || s, 'chunk ' || s, (s - 1) * 100, s * 100 "
+        "FROM rag.document d, generate_series(1, 3) AS s"
+    ),
+    (
+        "INSERT INTO rag.extraction_run (model, provider, prompt_version, parameters, code_revision, "
+        "python_version, ontology_source_file, ontology_sha256, started_at) VALUES ('test-model', "
+        "'test-provider', 'p1', '{\"temperature\": 0}', 'abc1234', '3.14.6', 'ontology.xlsx', repeat('0', 64), now())"
+    ),
+)
+EXTRACTION_BASE = {
+    "run_id": "1",
+    "chunk_id": "1",
+    "surface_text": "'minefield near the canal'",
+    "char_start": "0",
+    "char_end": "25",
+    "lang": "'en'",
+    "status": "'unresolved'",
+    "grounded": "true",
+}
+GOLD_BASE = {"document_id": "1", "lang": "'en'", "status": "'resolved'", "surface_text": "'minefield'"}
+
+
+def _insert(table: str, values: dict[str, str]) -> str:
+    """An INSERT statement for `table`; `values` maps column to an SQL literal."""
+    return f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join(values.values())})"
+
+
+def _seeded_0003(url: str, alembic_config: Config) -> None:
+    command.upgrade(alembic_config, "0003")
+    _execute(url, *SEED_0003)
+
+
+@pytest.mark.db
+def test_extraction_is_stored_with_three_concepts_in_three_roles(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    _seeded_0003(empty_database_url, alembic_config)
+    _execute(
+        empty_database_url,
+        _insert("rag.extraction", EXTRACTION_BASE),
+        "INSERT INTO rag.extraction_concept (extraction_id, concept_id, role) VALUES "
+        "(1, 'C-EVENT', 'event_class'), (1, 'C-OUTCOME', 'outcome'), (1, 'C-ORDNANCE', 'ordnance_type')",
+    )
+
+    assert _rows(
+        empty_database_url, "SELECT concept_id, role FROM rag.extraction_concept WHERE extraction_id = 1 ORDER BY role"
+    ) == [("C-EVENT", "event_class"), ("C-ORDNANCE", "ordnance_type"), ("C-OUTCOME", "outcome")]
+
+
+@pytest.mark.db
+def test_a_role_that_is_not_a_row_of_concept_role_is_refused(empty_database_url: str, alembic_config: Config) -> None:
+    _seeded_0003(empty_database_url, alembic_config)
+    _execute(empty_database_url, _insert("rag.extraction", EXTRACTION_BASE))
+
+    with pytest.raises(errors.ForeignKeyViolation):
+        _execute(
+            empty_database_url,
+            "INSERT INTO rag.extraction_concept (extraction_id, concept_id, role) VALUES (1, 'C-EVENT', 'weather')",
+        )
+
+
+@pytest.mark.db
+def test_coordinates_as_written_are_kept_when_invalid_and_a_flag_needs_them(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    _seeded_0003(empty_database_url, alembic_config)
+    invalid = {**EXTRACTION_BASE, "coords_text": "'35°45′70″N 45°50′10″E'", "coords_valid": "false"}
+    _execute(empty_database_url, _insert("rag.extraction", invalid))
+
+    assert _rows(empty_database_url, "SELECT coords_text, coords_valid, coords_point IS NULL FROM rag.extraction") == [
+        ("35°45′70″N 45°50′10″E", False, True)
+    ]
+    with pytest.raises(errors.CheckViolation):
+        _execute(empty_database_url, _insert("rag.extraction", {**EXTRACTION_BASE, "coords_valid": "true"}))
+
+
+@pytest.mark.db
+def test_extraction_values_outside_their_domain_are_each_refused(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    _seeded_0003(empty_database_url, alembic_config)
+    cases = {
+        "location_precision": {"location_precision": "'street'"},
+        "status": {"status": "'maybe'"},
+        "confidence": {"confidence": "1.5"},
+        "offsets": {"char_start": "25", "char_end": "25"},
+        "date_norm": {"date_norm": "'1988-13'"},
+    }
+    for name, override in cases.items():
+        with pytest.raises(errors.CheckViolation, match="extraction"):
+            _execute(empty_database_url, _insert("rag.extraction", {**EXTRACTION_BASE, **override}))
+        assert _rows(empty_database_url, "SELECT count(*) FROM rag.extraction") == [(0,)], name
+
+
+@pytest.mark.db
+def test_gold_annotation_needs_an_annotator_exactly_when_manual(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    _seeded_0003(empty_database_url, alembic_config)
+
+    with pytest.raises(errors.CheckViolation):
+        _execute(empty_database_url, _insert("rag.gold_annotation", {**GOLD_BASE, "origin": "'manual'"}))
+    with pytest.raises(errors.CheckViolation):
+        _execute(
+            empty_database_url,
+            _insert("rag.gold_annotation", {**GOLD_BASE, "origin": "'parser'", "annotator": "'owner'"}),
+        )
+    _execute(
+        empty_database_url,
+        _insert("rag.gold_annotation", {**GOLD_BASE, "origin": "'manual'", "annotator": "'owner'"}),
+        _insert("rag.gold_annotation", {**GOLD_BASE, "origin": "'parser'"}),
+        "INSERT INTO rag.gold_annotation_concept (gold_annotation_id, concept_id, role) VALUES "
+        "((SELECT id FROM rag.gold_annotation WHERE origin = 'manual'), 'C-EVENT', 'event_class'), "
+        "((SELECT id FROM rag.gold_annotation WHERE origin = 'manual'), 'C-OUTCOME', 'outcome'), "
+        "((SELECT id FROM rag.gold_annotation WHERE origin = 'parser'), 'C-ORDNANCE', 'ordnance_type')",
+    )
+
+    assert _rows(
+        empty_database_url,
+        "SELECT g.origin, g.annotator, c.concept_id, c.role FROM rag.gold_annotation g "
+        "JOIN rag.gold_annotation_concept c ON c.gold_annotation_id = g.id ORDER BY c.role",
+    ) == [
+        ("manual", "owner", "C-EVENT", "event_class"),
+        ("parser", None, "C-ORDNANCE", "ordnance_type"),
+        ("manual", "owner", "C-OUTCOME", "outcome"),
+    ]
+
+
+@pytest.mark.db
+def test_evaluation_question_is_stored_with_graded_chunks(empty_database_url: str, alembic_config: Config) -> None:
+    _seeded_0003(empty_database_url, alembic_config)
+    _execute(
+        empty_database_url,
+        "INSERT INTO rag.eval_query (query_set, question, lang, author) "
+        "VALUES ('imas-terms-v1', 'What is a suspected hazardous area?', 'en', 'owner')",
+        "INSERT INTO rag.eval_judgment (query_id, chunk_id, grade) VALUES (1, 1, 0), (1, 2, 1), (1, 3, 2)",
+    )
+
+    query = "SELECT chunk_id, grade FROM rag.eval_judgment WHERE query_id = 1 ORDER BY chunk_id"
+    assert _rows(empty_database_url, query) == [(1, 0), (2, 1), (3, 2)]
+    with pytest.raises(errors.CheckViolation):
+        _execute(empty_database_url, "UPDATE rag.eval_judgment SET grade = -1 WHERE chunk_id = 1")
+
+
+@pytest.mark.db
+def test_chunk_offsets_may_be_absent_but_never_negative_or_empty(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    _seeded_0003(empty_database_url, alembic_config)
+    chunk = (
+        "INSERT INTO rag.chunk (document_id, seq, lang, content, content_norm{cols}) "
+        "VALUES (1, {seq}, 'en', 'x', 'x'{vals})"
+    )
+
+    _execute(empty_database_url, chunk.format(cols="", seq=4, vals=""))
+    assert _rows(empty_database_url, "SELECT char_start, char_end FROM rag.chunk WHERE seq = 4") == [(None, None)]
+    with pytest.raises(errors.CheckViolation):
+        _execute(empty_database_url, chunk.format(cols=", char_start, char_end", seq=5, vals=", -1, 10"))
+    with pytest.raises(errors.CheckViolation):
+        _execute(empty_database_url, chunk.format(cols=", char_start, char_end", seq=6, vals=", 10, 10"))
+
+
+@pytest.mark.db
+def test_smoke_test_passes_at_0003_and_uses_the_hnsw_index(empty_database_url: str, alembic_config: Config) -> None:
+    command.upgrade(alembic_config, "0003")
+    lines = (REPO / "db" / "smoke_test.sql").read_text(encoding="utf-8").splitlines()
+    script = "\n".join(line for line in lines if not line.startswith("\\"))
+
+    with psycopg.connect(empty_database_url, connect_timeout=5) as conn:
+        cursor = conn.execute(script)
+        results: list[list[tuple]] = []
+        while True:
+            if cursor.description is not None:
+                results.append(cursor.fetchall())
+            if not cursor.nextset():
+                break
+        conn.rollback()
+
+    plan = "\n".join(row[0] for row in results[-1])
+    assert "Index Scan using chunk_embedding_bgem3_hnsw" in plan
+    assert _rows(empty_database_url, "SELECT count(*) FROM rag.document") == [(0,)]
+
+
+@pytest.mark.db
+def test_upgrade_0003_and_down_to_base_ends_empty_and_down_to_0002_restores_its_catalog(
+    empty_database_url: str, alembic_config: Config
+) -> None:
+    command.upgrade(alembic_config, "0002")
+    at_0002 = _snapshot(empty_database_url)
+    command.upgrade(alembic_config, "0003")
+
+    command.downgrade(alembic_config, "0002")
+    assert _snapshot(empty_database_url) == at_0002
+
+    command.upgrade(alembic_config, "0003")
+    command.downgrade(alembic_config, "base")
+    after = _snapshot(empty_database_url)
+    assert after["extensions"] == [("plpgsql",)]
+    assert after["schemas"] == [("public",), ("rag",)]
+    assert after["relations"] == [("rag", "alembic_version", "r")]
+    assert _rows(empty_database_url, "SELECT count(*) FROM rag.alembic_version") == [(0,)]
