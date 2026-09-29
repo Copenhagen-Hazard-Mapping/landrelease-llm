@@ -17,6 +17,7 @@ from alembic import command
 from alembic.config import Config
 
 from landrelease_llm.ontology.importer import import_ontology, load_ontology
+from landrelease_llm.ontology.tagging import apply_tagging
 
 pytestmark = pytest.mark.db
 
@@ -72,7 +73,13 @@ def _save(path: Path, sheet: str, header: list[str], rows: list[list[object]]) -
     book.save(path)
 
 
-def _workbooks(directory: Path, *, event_leaf: str = "incident", mine_leaf: str = "PMN-2 Mine") -> Path:
+def _workbooks(
+    directory: Path,
+    *,
+    event_leaf: str = "incident",
+    mine_leaf: str = "PMN-2 Mine",
+    synonyms: tuple[str, ...] = ("PMN2",),
+) -> Path:
     _save(
         directory / "Tree.xlsx",
         "DATASET",
@@ -93,7 +100,7 @@ def _workbooks(directory: Path, *, event_leaf: str = "incident", mine_leaf: str 
         directory / "Synonyms.xlsx",
         "Ark1",
         ["canonical_mine", "synonym_or_abbreviation", "synonym_type", "source_url", "confidence"],
-        [[mine_leaf, "PMN2", "designation_variant", "https://example.org/s", "medium"]],
+        [[mine_leaf, label, "designation_variant", "https://example.org/s", "medium"] for label in synonyms],
     )
     return directory
 
@@ -235,3 +242,55 @@ def test_each_scheme_records_its_workbook_file_name_and_checksum(ontology_databa
         ("t-mine", "Mines.xlsx", mines),
         ("t-mine-synonyms", "Synonyms.xlsx", synonyms),
     ]
+
+
+ALLOWLIST = [{"label": "PMN", "concept": "t-mine:landmine|ap mine|pmn 2 mine"}]
+LABEL_FLAGS = "SELECT concept_id, label, use_for_tagging FROM ontology.concept_label"
+
+
+def _tagging(url: str) -> tuple[int, list[dict[str, str]], list[str]]:
+    with psycopg.connect(url, connect_timeout=5) as conn:
+        result = apply_tagging(conn, ["t-event", "t-mine"], ALLOWLIST, 4)
+    return result.updated, result.excluded, result.allowlist_issues
+
+
+def test_tagging_follows_length_numeric_ambiguity_grouping_and_the_allowlist(
+    ontology_database: str, tmp_path: Path
+) -> None:
+    _import(ontology_database, _workbooks(tmp_path, event_leaf="AP Mine", synonyms=("PMN2", "PMN", "AP", "1234")))
+
+    updated, excluded, issues = _tagging(ontology_database)
+
+    flags = sorted(_rows(ontology_database, LABEL_FLAGS))
+    assert flags == [
+        ("t-event:AP Mine", "AP Mine", False),
+        ("t-event:event", "event", False),
+        ("t-mine:landmine", "LandMine", True),
+        ("t-mine:landmine|ap mine", "AP Mine", False),
+        ("t-mine:landmine|ap mine|pmn 2 mine", "1234", False),
+        ("t-mine:landmine|ap mine|pmn 2 mine", "AP", False),
+        ("t-mine:landmine|ap mine|pmn 2 mine", "PMN", True),
+        ("t-mine:landmine|ap mine|pmn 2 mine", "PMN-2 Mine", True),
+        ("t-mine:landmine|ap mine|pmn 2 mine", "PMN2", True),
+    ]
+    assert sorted((e["concept_id"], e["label"], e["reason"]) for e in excluded) == [
+        ("t-event:AP Mine", "AP Mine", "ambiguous"),
+        ("t-event:event", "event", "grouping concept"),
+        ("t-mine:landmine|ap mine", "AP Mine", "ambiguous"),
+        ("t-mine:landmine|ap mine|pmn 2 mine", "1234", "purely numeric"),
+        ("t-mine:landmine|ap mine|pmn 2 mine", "AP", "shorter than 4 characters"),
+    ]
+    assert (updated, issues) == (4, [])
+
+
+def test_every_excluded_label_is_not_taggable_and_a_second_run_changes_nothing(
+    ontology_database: str, tmp_path: Path
+) -> None:
+    _import(ontology_database, _workbooks(tmp_path, event_leaf="AP Mine", synonyms=("PMN2", "PMN", "AP")))
+    _, excluded, _ = _tagging(ontology_database)
+
+    updated, excluded_again, _ = _tagging(ontology_database)
+
+    flags = {(cid, label): flag for cid, label, flag in _rows(ontology_database, LABEL_FLAGS)}
+    assert all(flags[(e["concept_id"], e["label"])] is False for e in excluded)
+    assert (updated, excluded_again) == (0, excluded)
