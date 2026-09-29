@@ -1,0 +1,14 @@
+{
+  "provisional": true,
+  "schemes": [
+    {"scheme": "vocab-event-class", "title": "Event class (provisional)", "kind": "enum", "values": ["use", "victim_activated", "finding_clearance", "report"]},
+    {"scheme": "vocab-outcome", "title": "Outcome (provisional)", "kind": "enum", "values": ["detonated", "not_detonated", "removed", "suspected", "false_alarm", "unknown"]},
+    {"scheme": "vocab-document-type", "title": "Document type", "kind": "document", "values": ["standard", "glossary", "report"]}
+  ],
+  "roles": [
+    {"id": "event_class", "description": "how the ordnance came into play: use, victim-activated, finding or clearance, or report"},
+    {"id": "outcome", "description": "what happened to the ordnance: detonated, not detonated, removed, suspected, false alarm, or unknown"},
+    {"id": "ordnance_type", "description": "the type of explosive ordnance involved"},
+    {"id": "actor", "description": "the party involved in the event"}
+  ]
+}
