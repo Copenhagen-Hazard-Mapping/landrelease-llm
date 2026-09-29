@@ -78,6 +78,17 @@ def guard_test_url(url: str) -> None:
     _check_database(params)
 
 
+def guard_connection(host: str | None, port: int | str | None, dbname: str | None) -> None:
+    """Refuse an open connection that is not the local test container, judged by what it is
+    connected to (libpq's `ConnectionInfo`), not by the URL it was opened with.
+    """
+    given = {"host": host, "port": port, "dbname": dbname}
+    params = {key: str(value) for key, value in given.items() if value is not None}
+    _check_host(params)
+    _check_port(params)
+    _check_database(params)
+
+
 def read_env_file(path: Path = ENV_FILE) -> dict[str, str]:
     """Return the keys of `.env` that have a value; an absent file gives an empty mapping.
 
