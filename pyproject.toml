@@ -58,6 +58,7 @@ where = ["src"]
 # The owner's rules for reading the ontology workbooks (P2).
 [tool.setuptools.package-data]
 "landrelease_llm.ontology" = ["rules/*.json"]
+"landrelease_llm.prose" = ["rules/*.json"]
 
 [build-system]
 requires = ["setuptools>=77"]
