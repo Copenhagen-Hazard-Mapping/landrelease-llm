@@ -1,0 +1,5 @@
+{
+  "countries": {
+    "IQ": {"min_lat": 29.0, "max_lat": 37.4, "min_lon": 38.7, "max_lon": 48.7}
+  }
+}

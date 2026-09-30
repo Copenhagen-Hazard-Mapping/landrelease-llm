@@ -350,3 +350,17 @@ def test_missing_note_numbers_are_reported_not_guessed(caplog) -> None:
 
     assert [c.heading_path for c in chunks][-1] == ("notes", "note 1")
     assert "notes: 1 of 3 found; missing [2, 3]" in caplog.text
+
+
+def test_the_limit_is_measured_on_the_masked_text_when_names_are_masked() -> None:
+    document = _doc(("Al met Al.",))
+    spans = [(0, 2, "[PERSON-1]"), (7, 9, "[PERSON-1]")]
+
+    def characters(text: str) -> int:
+        return len(text)
+
+    chunks = chunk_document(document, NUMBERED, characters, 12, spans)
+
+    assert len(chunks) > 1
+    assert all(c.token_count <= 12 for c in chunks)
+    assert sum(len(c.content(document.text).split()) for c in chunks) == 3

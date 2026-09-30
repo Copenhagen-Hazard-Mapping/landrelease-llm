@@ -18,23 +18,26 @@ Three kinds of structure, chosen by the document's rule (owner, 2026-09-29/30):
 A unit over the limit is split — an entry at its field labels first — then at sentence boundaries, then
 at whitespace; the pieces are packed back together up to the limit. Every chunk is a span of the
 extracted text (`char_start`, `char_end`), trimmed of whitespace, so its offsets recover it. Tokens are
-counted by the function passed in (the BGE-M3 tokenizer in real runs).
+counted by the function passed in (the BGE-M3 tokenizer in real runs), on the text as stored — masked
+where masking spans are given.
 
 Deliberately not here: linking note markers to notes (P3 does not), masking, storing.
 """
 
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any
 
+from landrelease_llm.prose.masking import masked_content
 from landrelease_llm.prose.reader import ExtractedDocument, TextLine
 
 logger = logging.getLogger(__name__)
 
 Counter = Callable[[str], int]
+Measure = Callable[[int, int], int]  # tokens of the text between two offsets, as stored
 Span = tuple[int, int]
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"“(])")
 _WORD = re.compile(r"\S+\s*")
@@ -82,36 +85,36 @@ def _pieces(text: str, span: Span, pattern: re.Pattern[str]) -> list[Span]:
     return [(a, b) for a, b in pairwise(edges) if a < b]
 
 
-def _fine(text: str, span: Span, count: Counter, limit: int) -> list[Span]:
+def _fine(text: str, span: Span, measure: Measure, limit: int) -> list[Span]:
     """`span` itself if it fits; otherwise its sentences, each further cut into words if it does not."""
-    if count(text[span[0] : span[1]]) <= limit:
+    if measure(*span) <= limit:
         return [span]
     sentences = _pieces(text, span, _SENTENCE_END)
     if len(sentences) > 1:
-        return [piece for sentence in sentences for piece in _fine(text, sentence, count, limit)]
+        return [piece for sentence in sentences for piece in _fine(text, sentence, measure, limit)]
     return _pieces(text, span, _WORD)
 
 
-def _pack(text: str, spans: list[Span], count: Counter, limit: int) -> list[Span]:
+def _pack(spans: list[Span], measure: Measure, limit: int) -> list[Span]:
     """Consecutive spans merged while the merged text stays within the limit."""
     packed: list[Span] = []
     for span in spans:
-        if packed and count(text[packed[-1][0] : span[1]]) <= limit:
+        if packed and measure(packed[-1][0], span[1]) <= limit:
             packed[-1] = (packed[-1][0], span[1])
         else:
             packed.append(span)
     return packed
 
 
-def _split(text: str, unit: _Unit, count: Counter, limit: int) -> list[Span]:
+def _split(text: str, unit: _Unit, measure: Measure, limit: int) -> list[Span]:
     whole = _trim(text, unit.start, unit.end)
     if whole[0] == whole[1]:
         return []
-    if count(text[whole[0] : whole[1]]) <= limit:
+    if measure(*whole) <= limit:
         return [whole]
     edges = [unit.start, *[c for c in unit.cuts if unit.start < c < unit.end], unit.end]
-    spans = [piece for a, b in pairwise(edges) for piece in _fine(text, (a, b), count, limit)]
-    trimmed = [_trim(text, a, b) for a, b in _pack(text, spans, count, limit)]
+    spans = [piece for a, b in pairwise(edges) for piece in _fine(text, (a, b), measure, limit)]
+    trimmed = [_trim(text, a, b) for a, b in _pack(spans, measure, limit)]
     return [span for span in trimmed if span[0] < span[1]]
 
 
@@ -329,12 +332,26 @@ def _report_units(document: ExtractedDocument, rule: Mapping[str, Any]) -> list[
 _UNITS = {"numbered": _numbered_units, "glossary": _glossary_units, "report": _report_units}
 
 
-def chunk_document(document: ExtractedDocument, rule: Mapping[str, Any], count: Counter, limit: int) -> list[Chunk]:
-    """The document's chunks, numbered from 1 in text order."""
+def chunk_document(
+    document: ExtractedDocument,
+    rule: Mapping[str, Any],
+    count: Counter,
+    limit: int,
+    masking: Sequence[tuple[int, int, str]] = (),
+) -> list[Chunk]:
+    """The document's chunks, numbered from 1 in text order.
+
+    With `masking` spans, every piece is measured — and `token_count` set — on its masked text, as it
+    is stored, so no stored chunk exceeds the limit because of a token (owner, 2026-09-30).
+    """
+    text = document.text
+
+    def measure(start: int, end: int) -> int:
+        return count(masked_content(text, masking, start, end))
+
     chunks: list[Chunk] = []
     for unit in _UNITS[rule["kind"]](document, rule):
-        for start, end in _split(document.text, unit, count, limit):
-            content = document.text[start:end]
+        for start, end in _split(text, unit, measure, limit):
             chunks.append(
                 Chunk(
                     len(chunks) + 1,
@@ -344,7 +361,7 @@ def chunk_document(document: ExtractedDocument, rule: Mapping[str, Any], count: 
                     document.page_of(start),
                     document.page_of(end - 1),
                     unit.context,
-                    count(content),
+                    measure(start, end),
                 )
             )
     return chunks
