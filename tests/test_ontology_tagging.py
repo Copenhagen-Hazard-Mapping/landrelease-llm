@@ -13,8 +13,8 @@ import pytest
 
 from landrelease_llm.database import ConfigError
 from landrelease_llm.ontology.report import excluded_flag_counts, report_dir, write_report
-from landrelease_llm.ontology.rules import load_allowlist
-from landrelease_llm.ontology.tagging import Candidate, allowlist_issues, decide
+from landrelease_llm.ontology.rules import load_allowlist, load_denylist
+from landrelease_llm.ontology.tagging import Candidate, allowlist_issues, decide, denylist_issues
 
 MIN_LENGTH = 4
 
@@ -74,12 +74,44 @@ def test_allowlist_entries_that_match_no_label_or_name_a_grouping_concept_are_re
     ]
 
 
+def test_the_denylist_beats_the_allowlist_and_stops_only_the_concept_it_names() -> None:
+    """Owner, 2026-10-01: the denylist names a label and the one concept it must never tag."""
+    allowlist = {("pmn", "s:pmn")}
+
+    assert decide(_candidate("PMN", concept_id="s:pmn"), allowlist, MIN_LENGTH, {("pmn", "s:pmn")}) == "denylisted"
+    assert decide(_candidate("Series", concept_id="s:p5"), set(), MIN_LENGTH, {("series", "s:p5")}) == "denylisted"
+    assert decide(_candidate("Series", concept_id="s:other"), set(), MIN_LENGTH, {("series", "s:p5")}) is None
+
+
+def test_denylist_entries_that_match_no_label_of_their_concept_are_reported() -> None:
+    entries = [{"label": "Series", "concept": "s:p5"}, {"label": "Series", "concept": "s:nowhere"}]
+
+    assert denylist_issues(entries, [_candidate("Series", concept_id="s:p5")]) == [
+        "denylist entry 'Series' -> 's:nowhere' matches no label of that concept; not applied"
+    ]
+
+
 def test_the_committed_allowlist_lets_pmn_tag_the_pmn_mine() -> None:
     assert load_allowlist() == [
         {
             "label": "PMN",
             "concept": "landmine:landmine|anti personnel mine|ap blast mine|ap pressure/contact blast mine|pmn mine",
         }
+    ]
+
+
+def test_the_committed_denylist_stops_four_generic_labels_tagging_their_concepts() -> None:
+    """Owner, 2026-10-01: generic words that pass every rule and tag running text falsely."""
+    av_blast = "landmine:landmine|anti vehicle / anti tank mine|av/at blast mine|av/at blast mine"
+    assert load_denylist() == [
+        {"label": "humanitarian", "concept": "ikmaa-actor:humanitarian"},
+        {
+            "label": "series",
+            "concept": "landmine:landmine|anti personnel mine|ap fragmentation mine|directional fragmentation mine"
+            "|p5 series mine",
+        },
+        {"label": "A mine", "concept": f"{av_blast}|topfmine a"},
+        {"label": "system", "concept": f"{av_blast}|volcano mine system"},
     ]
 
 

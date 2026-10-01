@@ -249,10 +249,22 @@ ALLOWLIST = [{"label": "PMN", "concept": "t-mine:landmine|ap mine|pmn 2 mine"}]
 LABEL_FLAGS = "SELECT concept_id, label, use_for_tagging FROM ontology.concept_label"
 
 
+DENYLIST = [
+    {"label": "PMN", "concept": "t-mine:landmine|ap mine|pmn 2 mine"},
+    {"label": "PMN2", "concept": "t-mine:landmine|ap mine|pmn 2 mine"},
+]
+
+
 def _tagging(url: str) -> tuple[int, list[dict[str, str]], list[str]]:
     with psycopg.connect(url, connect_timeout=5) as conn:
         result = apply_tagging(conn, ["t-event", "t-mine"], ALLOWLIST, 4)
     return result.updated, result.excluded, result.allowlist_issues
+
+
+def _denied_tagging(url: str) -> tuple[int, list[dict[str, str]], list[str]]:
+    with psycopg.connect(url, connect_timeout=5) as conn:
+        result = apply_tagging(conn, ["t-event", "t-mine"], ALLOWLIST, 4, DENYLIST)
+    return result.updated, result.excluded, result.denylist_issues
 
 
 def test_tagging_follows_length_numeric_ambiguity_grouping_and_the_allowlist(
@@ -295,3 +307,22 @@ def test_every_excluded_label_is_not_taggable_and_a_second_run_changes_nothing(
     flags = {(cid, label): flag for cid, label, flag in _rows(ontology_database, LABEL_FLAGS)}
     assert all(flags[(e["concept_id"], e["label"])] is False for e in excluded)
     assert (updated, excluded_again) == (0, excluded)
+
+
+def test_a_denylisted_label_stops_tagging_even_when_allowlisted_and_a_second_run_changes_nothing(
+    ontology_database: str, tmp_path: Path
+) -> None:
+    _import(ontology_database, _workbooks(tmp_path, event_leaf="AP Mine", synonyms=("PMN2", "PMN")))
+    _tagging(ontology_database)
+
+    updated, excluded, issues = _denied_tagging(ontology_database)
+
+    flags = {(cid, label): flag for cid, label, flag in _rows(ontology_database, LABEL_FLAGS)}
+    pmn2 = "t-mine:landmine|ap mine|pmn 2 mine"
+    assert (flags[(pmn2, "PMN")], flags[(pmn2, "PMN2")], flags[(pmn2, "PMN-2 Mine")]) == (False, False, True)
+    assert sorted((e["label"], e["reason"]) for e in excluded if e["reason"] == "denylisted") == [
+        ("PMN", "denylisted"),
+        ("PMN2", "denylisted"),
+    ]
+    assert (updated, issues) == (2, [])
+    assert _denied_tagging(ontology_database)[0] == 0

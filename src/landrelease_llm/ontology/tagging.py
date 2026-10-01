@@ -12,6 +12,7 @@ deprecated concept. The rules look at the label text only, never at its label ty
 """
 
 from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 
 import psycopg
@@ -31,12 +32,20 @@ class Candidate:
     ambiguous: bool
 
 
-def decide(candidate: Candidate, allowlist: set[tuple[str, str]], min_length: int) -> str | None:
+def decide(
+    candidate: Candidate,
+    allowlist: set[tuple[str, str]],
+    min_length: int,
+    denylist: AbstractSet[tuple[str, str]] = frozenset(),
+) -> str | None:
     """None when the label may tag; otherwise the reason it may not, for the report.
 
-    `allowlist` holds (normalised label, concept ID) pairs.
+    `allowlist` and `denylist` hold (normalised label, concept ID) pairs; the denylist beats the allowlist
+    (owner, 2026-10-01).
     """
     norm = normalise(candidate.label)
+    if (norm, candidate.concept_id) in denylist:
+        return "denylisted"
     if candidate.status == DEPRECATED:
         return "deprecated concept"
     if candidate.kind == GROUPING:
@@ -66,6 +75,16 @@ def allowlist_issues(entries: Sequence[Mapping[str, str]], candidates: Iterable[
     return issues
 
 
+def denylist_issues(entries: Sequence[Mapping[str, str]], candidates: Iterable[Candidate]) -> list[str]:
+    """Denylist entries that cannot apply: no such label on the concept."""
+    known = {(normalise(c.label), c.concept_id) for c in candidates}
+    return [
+        f"denylist entry {entry['label']!r} -> {entry['concept']!r} matches no label of that concept; not applied"
+        for entry in entries
+        if (normalise(entry["label"]), entry["concept"]) not in known
+    ]
+
+
 @dataclass
 class TaggingResult:
     """`updated`: labels whose flag changed; `excluded`: every label that may not tag, with its reason."""
@@ -73,6 +92,7 @@ class TaggingResult:
     updated: int = 0
     excluded: list[dict[str, str]] = field(default_factory=list)
     allowlist_issues: list[str] = field(default_factory=list)
+    denylist_issues: list[str] = field(default_factory=list)
 
 
 _CANDIDATES = """
@@ -87,7 +107,11 @@ _SET_FLAG = "UPDATE ontology.concept_label SET use_for_tagging = %s WHERE id = %
 
 
 def apply_tagging(
-    conn: psycopg.Connection, schemes: Sequence[str], allowlist: Sequence[Mapping[str, str]], min_length: int
+    conn: psycopg.Connection,
+    schemes: Sequence[str],
+    allowlist: Sequence[Mapping[str, str]],
+    min_length: int,
+    denylist: Sequence[Mapping[str, str]] = (),
 ) -> TaggingResult:
     """Set `use_for_tagging` on every label of the given schemes by `decide`, in one transaction.
 
@@ -97,10 +121,13 @@ def apply_tagging(
     rows = conn.execute(_CANDIDATES, [list(schemes)]).fetchall()
     candidates = [Candidate(*row[1:6]) for row in rows]
     allowed = {(normalise(entry["label"]), entry["concept"]) for entry in allowlist}
-    result = TaggingResult(allowlist_issues=allowlist_issues(allowlist, candidates))
+    denied = {(normalise(entry["label"]), entry["concept"]) for entry in denylist}
+    result = TaggingResult(
+        allowlist_issues=allowlist_issues(allowlist, candidates), denylist_issues=denylist_issues(denylist, candidates)
+    )
     with conn.transaction():
         for (label_id, *_, current), candidate in zip(rows, candidates, strict=True):
-            reason = decide(candidate, allowed, min_length)
+            reason = decide(candidate, allowed, min_length, denied)
             if reason is not None:
                 result.excluded.append({"concept_id": candidate.concept_id, "label": candidate.label, "reason": reason})
             if (reason is None) != current:
