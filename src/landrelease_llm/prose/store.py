@@ -173,6 +173,12 @@ def _store_chunks(conn: psycopg.Connection, document_id: int, rows: Sequence[Chu
             conn.execute(
                 f"UPDATE rag.chunk SET {sets} WHERE document_id = %s AND seq = %s", [*values, document_id, row.seq]
             )
+            # Its embeddings are stale now, whatever changed; the embedding step fills the gap.
+            conn.execute(
+                "DELETE FROM rag.chunk_embedding e USING rag.chunk c"
+                " WHERE e.chunk_id = c.id AND c.document_id = %s AND c.seq = %s",
+                [document_id, row.seq],
+            )
             updated += 1
     gone = sorted(set(existing) - {row.seq for row in rows})
     if gone:
