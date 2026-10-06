@@ -15,6 +15,7 @@ import logging
 import os
 import sys
 import time
+from collections.abc import Callable
 from typing import Any
 
 import psycopg
@@ -37,6 +38,13 @@ def load_model(name: str, revision: str) -> Any:
     from sentence_transformers import SentenceTransformer  # the `embeddings` extra; imported here only
 
     return SentenceTransformer(name, revision=revision)
+
+
+def load_query_encoder() -> Callable[[str], list[float]]:
+    """Encodes a question as the chunks were embedded: the pinned model, normalised (used by retrieval, P4)."""
+    name, revision, _ = load_embedding_settings()
+    model = load_model(name, revision)
+    return lambda text: [float(x) for x in model.encode([text], normalize_embeddings=True)[0]]
 
 
 def main() -> int:

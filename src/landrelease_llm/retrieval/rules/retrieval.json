@@ -1,0 +1,12 @@
+{
+  "methods": ["bm25", "dense", "rrf"],
+  "depth": 50,
+  "rrf_k": 60,
+  "fused_depth": 50,
+  "sensitivity": ["public", "internal"],
+  "embedding_model_id": 1,
+  "metrics": ["recall@5", "recall@10", "ndcg@10", "mrr@10"],
+  "relevant_grade": 1,
+  "pool_depth": 10,
+  "shuffle_seed": 20261005
+}

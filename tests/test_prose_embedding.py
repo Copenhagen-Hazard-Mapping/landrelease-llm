@@ -16,7 +16,7 @@ from alembic import command
 from alembic.config import Config
 from test_prose_store import META, _rows, _seed_document_type, words
 
-from landrelease_llm.prose.embed import load_model
+from landrelease_llm.prose.embed import load_model, load_query_encoder
 from landrelease_llm.prose.embedding import embed_missing, embedding_text, load_embedding_settings
 from landrelease_llm.prose.store import ChunkRow, chunk_rows, document_row, store_document
 
@@ -65,6 +65,34 @@ def test_the_model_loads_at_the_pinned_revision_without_the_safetensors_conversi
         "name": "BAAI/bge-m3",
         "revision": "5617a9f61b028005a4858fdac845db406aefb181",
         "conversion": "1",
+    }
+
+
+def test_a_query_is_encoded_by_the_pinned_model_normalised_as_the_chunks_are(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retrieval (P4) embeds a question with the chunks' model, revision and normalisation; no download."""
+    seen = {}
+
+    class FakeModel:
+        def __init__(self, name: str, **kwargs: object) -> None:
+            seen.update(name=name, **kwargs)
+
+        def encode(self, texts: list[str], **kwargs: object) -> object:
+            import numpy
+
+            seen.update(texts=texts, **kwargs)
+            return numpy.array([[0.6, 0.8]])
+
+    monkeypatch.setattr("sentence_transformers.SentenceTransformer", FakeModel)
+    monkeypatch.setenv("DISABLE_SAFETENSORS_CONVERSION", "0")  # restored after the test
+
+    vector = load_query_encoder()("What is a minefield?")
+
+    assert vector == [0.6, 0.8] and all(type(x) is float for x in vector)
+    assert seen == {
+        "name": "BAAI/bge-m3",
+        "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+        "texts": ["What is a minefield?"],
+        "normalize_embeddings": True,
     }
 
 

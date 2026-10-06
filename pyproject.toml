@@ -59,6 +59,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "landrelease_llm.ontology" = ["rules/*.json"]
 "landrelease_llm.prose" = ["rules/*.json"]
+"landrelease_llm.retrieval" = ["rules/*.json"]
 
 [build-system]
 requires = ["setuptools>=77"]
