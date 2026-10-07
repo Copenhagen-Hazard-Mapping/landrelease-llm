@@ -15,8 +15,10 @@ import logging
 import sys
 
 from landrelease_llm.database import read_env_file
+from landrelease_llm.prose.markers import load_marker_exceptions, read_source
 from landrelease_llm.prose.masking import find_candidates, load_masking_rules, names_file, write_candidates
-from landrelease_llm.prose.reader import documents_dir, read_pdf
+from landrelease_llm.prose.reader import documents_dir, load_joined_words
+from landrelease_llm.prose.store import load_document_rules
 
 
 def main() -> int:
@@ -24,7 +26,9 @@ def main() -> int:
     env = read_env_file()
     rules = load_masking_rules()
     path = names_file(env)
-    document = read_pdf(documents_dir(env) / rules["document"])
+    meta = next(m for m in load_document_rules() if m["file"] == rules["document"])
+    exceptions = load_marker_exceptions().get(meta["file"], [])
+    document, _ = read_source(documents_dir(env) / meta["file"], meta["chunking"], load_joined_words(), exceptions)
     write_candidates(path, find_candidates(document.text, rules["candidate_patterns"]))
     return 0
 

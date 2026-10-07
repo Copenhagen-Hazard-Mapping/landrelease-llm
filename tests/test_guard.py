@@ -185,3 +185,26 @@ def test_alembic_dev_target_is_the_guarded_development_url() -> None:
     with pytest.raises(ConfigError) as excinfo:
         database.alembic_url("dev", {}, {"DEV_DATABASE_URL": DEV_URL})
     assert "DEV_DATABASE_URL" in str(excinfo.value)
+
+
+def test_a_value_holding_another_key_is_refused_naming_both_keys_and_no_value(tmp_path: Path) -> None:
+    """Owner, 2026-10-06: an appended key joined to the previous line (no final newline) must not pass silently."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "DEV_DATABASE_URL=postgresql://u:secret-pw@127.0.0.1:5433/landrelease_llm_devPROSE_REPORT_DIR=/out/prose\n"
+    )
+
+    with pytest.raises(ConfigError) as excinfo:
+        database.read_env_file(env_file)
+
+    message = str(excinfo.value)
+    assert "DEV_DATABASE_URL" in message and "PROSE_REPORT_DIR" in message
+    assert "secret-pw" not in message and "/out/prose" not in message
+
+
+def test_lower_case_url_parameters_stay_allowed(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    url = "postgresql://u@127.0.0.1:5433/landrelease_llm_test?sslmode=require&application_name=tests"
+    env_file.write_text(f"TEST_DATABASE_URL={url}\n")
+
+    assert database.read_env_file(env_file) == {"TEST_DATABASE_URL": url}

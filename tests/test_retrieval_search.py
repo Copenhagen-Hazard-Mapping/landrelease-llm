@@ -247,3 +247,22 @@ def test_a_selective_filter_still_returns_the_full_depth_through_the_indexes(cor
         semantic = dense_search(conn, vector({0: 1.0}), 1, glossary, 10)
 
     assert (len(lexical), len(semantic)) == (10, 10)
+
+
+@pytest.mark.db
+def test_a_kept_hyphen_is_found_by_its_parts_but_not_by_the_joined_word(corpus: str) -> None:
+    """Q2 (owner, 2026-10-06): `under-writing` is indexed as `under-writing`, `under` and `writing`; a query for
+    `underwriting` matches none of them. Recorded here as the cost of a hyphen wrongly kept."""
+    with psycopg.connect(corpus, connect_timeout=5) as conn:
+        for seq, (name, content) in enumerate(
+            [("h1", "Insurance under-writing rules."), ("h2", "Insurance underwriting rules.")], start=50
+        ):
+            conn.execute(
+                "INSERT INTO rag.chunk (document_id, seq, lang, heading_path, content, content_norm) "
+                "VALUES (1, %s, 'en', %s, %s, %s)",
+                [seq, [name], content, content],
+            )
+    english = Filters(sensitivity=PUBLIC_INTERNAL, lang="en")
+
+    assert _bm25(corpus, "underwriting", english) == ["h2"]
+    assert _bm25(corpus, "writing", english) == ["h1"]

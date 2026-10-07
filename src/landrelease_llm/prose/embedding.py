@@ -4,6 +4,8 @@
 """Embed every chunk that has no embedding for a model.
 
 The ingestion deletes the embeddings of the chunks it updates, so "no embedding" covers new and changed chunks alike.
+For a document whose `attrs` record note markers, the embedded content drops them (A5, Q5); the stored context has
+none already.
 """
 
 import json
@@ -11,6 +13,8 @@ from collections.abc import Callable, Sequence
 from importlib import resources
 
 import psycopg
+
+from landrelease_llm.prose.markers import without_markers
 
 Encoder = Callable[[Sequence[str]], Sequence[Sequence[float]]]
 
@@ -35,17 +39,22 @@ def embed_missing(conn: psycopg.Connection, model_id: int, encode: Encoder, batc
     """
     dims = conn.execute("SELECT dims FROM rag.embedding_model WHERE id = %s", [model_id]).fetchone()[0]
     missing = conn.execute(
-        "SELECT c.id, c.context, c.content FROM rag.chunk c WHERE NOT EXISTS"
+        "SELECT c.id, c.context, c.content, d.attrs ? 'note_markers' FROM rag.chunk c"
+        " JOIN rag.document d ON d.id = c.document_id WHERE NOT EXISTS"
         " (SELECT 1 FROM rag.chunk_embedding e WHERE e.chunk_id = c.id AND e.model_id = %s) ORDER BY c.id",
         [model_id],
     ).fetchall()
     conn.commit()
     for start in range(0, len(missing), batch_size):
         batch = missing[start : start + batch_size]
-        vectors = encode([embedding_text(context, content) for _, context, content in batch])
+        texts = [
+            embedding_text(context, without_markers(content) if marked else content)
+            for _, context, content, marked in batch
+        ]
+        vectors = encode(texts)
         literals = [_vector_literal(vector, dims) for vector in vectors]
         with conn.transaction():
-            for (chunk_id, _, _), literal in zip(batch, literals, strict=True):
+            for (chunk_id, *_), literal in zip(batch, literals, strict=True):
                 conn.execute(
                     "INSERT INTO rag.chunk_embedding (chunk_id, model_id, embedding) VALUES (%s, %s, %s::vector)",
                     [chunk_id, model_id, literal],

@@ -14,7 +14,14 @@ import pytest
 from pdf_fixture import make_pdf
 
 from landrelease_llm.database import ConfigError
-from landrelease_llm.prose.reader import documents_dir, normalise_line, read_pdf
+from landrelease_llm.prose.reader import (
+    HyphenDecision,
+    documents_dir,
+    hyphen_decision,
+    load_joined_words,
+    normalise_line,
+    read_pdf,
+)
 
 
 def _write(tmp_path: Path, pages: list[list[tuple[str, bool, int]]], **kwargs: object) -> Path:
@@ -63,10 +70,14 @@ def test_a_line_end_hyphen_is_kept_when_the_hyphenated_word_occurs_elsewhere(tmp
     assert document.text == "An anti-personnel mine.\nEach anti-personnel device."
 
 
-def test_a_line_end_hyphen_is_removed_when_neither_form_occurs_elsewhere(tmp_path: Path) -> None:
-    document = read_pdf(_write(tmp_path, [_body("A clear-", "ance report.")]))
+def test_a_line_end_hyphen_is_kept_when_the_joined_word_occurs_nowhere_else(tmp_path: Path) -> None:
+    """Changed with Q2 (owner, 2026-10-06): the hyphen stays unless the joined word occurs elsewhere. Before, a
+    word broken by typesetting and occurring once (`clear-` + `ance`) was joined; now it keeps the hyphen, and the
+    owner's list of words joined without a hyphen rejoins it."""
+    path = _write(tmp_path, [_body("A clear-", "ance report.")])
 
-    assert document.text == "A clearance report."
+    assert read_pdf(path).text == "A clear-ance report."
+    assert read_pdf(path, joined_words={"clearance"}).text == "A clearance report."
 
 
 def test_a_word_hyphenated_across_a_page_break_keeps_each_part_on_its_page(tmp_path: Path) -> None:
@@ -146,3 +157,109 @@ def test_a_repeated_line_inside_the_page_and_a_number_inside_the_text_stay(tmp_p
     document = read_pdf(_write(tmp_path, pages))
 
     assert document.text == "Intro one.\nFindings:\n12\nEnd one.\nIntro two.\nFindings:\nEnd two."
+
+
+def test_a_line_is_bold_only_when_every_visible_character_is(tmp_path: Path) -> None:
+    """A2 (owner, 2026-10-06): a definition line that starts with a bold cross-reference is not bold."""
+    lines = [
+        ([("hazardous area", True), (" or cross lanes inside it.", False)], False, 10),
+        ([("mine", True), (" ", False), ("action", True)], False, 10),
+        ("suspected hazardous area", True, 10),
+    ]
+
+    document = read_pdf(_write(tmp_path, [lines]))
+
+    assert [(line.text(document.text), line.bold) for line in document.lines] == [
+        ("hazardous area or cross lanes inside it.", False),
+        ("mine action", True),
+        ("suspected hazardous area", True),
+    ]
+
+
+# The 17 line-end hyphen joins of the three documents (session, 2026-10-06): before and after the hyphen, the
+# result of P3's rule, and the result of Q2's rule. No unhyphenated joined word occurs elsewhere in its document.
+JOINS = [
+    ("government", "controlled", "government-controlled", "government-controlled"),
+    ("heavily", "fortified", "heavilyfortified", "heavily-fortified"),
+    ("man's", "land", "sland", "man's-land"),
+    ("long", "term", "long-term", "long-term"),
+    ("government", "controlled", "government-controlled", "government-controlled"),
+    ("government", "controlled", "government-controlled", "government-controlled"),
+    ("anti", "tank", "anti-tank", "anti-tank"),
+    ("sub", "contractors", "sub-contractors", "sub-contractors"),
+    ("school", "based", "schoolbased", "school-based"),
+    ("non", "governmental", "non-governmental", "non-governmental"),
+    ("under", "writing", "underwriting", "under-writing"),
+    ("non", "binding", "nonbinding", "non-binding"),
+    ("Non", "permissive", "Non-permissive", "Non-permissive"),
+    ("pre", "surveyed", "presurveyed", "pre-surveyed"),
+    ("non", "conforming", "nonconforming", "non-conforming"),
+    ("re", "dissemination", "re-dissemination", "re-dissemination"),
+    ("re", "developed", "redeveloped", "re-developed"),
+]
+
+
+@pytest.mark.parametrize(("before", "after", "old", "new"), JOINS, ids=[f"{j[2]}->{j[3]}" for j in JOINS])
+def test_the_17_joins_keep_their_hyphen_when_the_joined_word_occurs_nowhere_else(
+    before: str, after: str, old: str, new: str
+) -> None:
+    assert hyphen_decision(before, after, vocabulary=set(), joined_words=set()) == (new, "hyphen kept")
+
+
+def test_the_owners_list_comes_first_and_a_joined_word_found_elsewhere_drops_the_hyphen() -> None:
+    assert hyphen_decision("under", "writing", {"under-writing"}, {"underwriting"}) == (
+        "underwriting",
+        "joined-words list",
+    )
+    assert hyphen_decision("demi", "ning", {"demining"}, set()) == ("demining", "joined word elsewhere")
+
+
+def test_an_apostrophe_belongs_to_the_word_before_the_hyphen(tmp_path: Path) -> None:
+    document = read_pdf(_write(tmp_path, [_body("Mines in the no-man's-", "land between the lines.")]))
+
+    assert document.text == "Mines in the no-man's-land between the lines."
+
+
+def test_every_hyphen_decision_is_recorded_with_its_page_parts_rule_and_result(tmp_path: Path) -> None:
+    """A6 (owner, 2026-10-06): the decisions go to a report, so new documents can be reviewed."""
+    pages = [
+        _body("A clear-", "ance report."),
+        _body("The demi-", "ning team.", "Demining again.", "During the Iran-", "PLACE war."),
+    ]
+
+    document = read_pdf(_write(tmp_path, pages))
+
+    assert document.hyphenation == (
+        HyphenDecision(1, "clear", "ance", "hyphen kept", "clear-ance"),
+        HyphenDecision(2, "demi", "ning", "joined word elsewhere", "demining"),
+        HyphenDecision(2, "Iran", "PLACE", "capitalised continuation", "Iran-PLACE"),
+    )
+
+
+def test_the_committed_joined_words_list_holds_lower_case_words_once_each() -> None:
+    """The owner's list (Q2): empty until the owner's review (A1); each entry a word, lower case, once."""
+    words = load_joined_words()
+
+    assert isinstance(words, list)
+    assert all(isinstance(w, str) and w == w.lower() and w.isalpha() for w in words)
+    assert len(words) == len(set(words))
+
+
+def test_a_hyphen_decision_carries_the_page_of_the_break_not_of_the_words_first_occurrence(tmp_path: Path) -> None:
+    """Owner's review, 2026-10-06: `review.md` showed the page of a word's first occurrence; A6 needs the break."""
+    pages = [_body("An anti-tank line on page one."), _body("Filler."), _body("Each anti-", "tank mine on page three.")]
+
+    document = read_pdf(_write(tmp_path, pages))
+
+    assert document.hyphenation == (HyphenDecision(3, "anti", "tank", "hyphen kept", "anti-tank"),)
+
+
+def test_a_letter_hyphen_line_end_before_a_digit_joins_keeping_the_hyphen(tmp_path: Path) -> None:
+    """F6 (owner, 2026-10-06): `VS-` + `50` is the designation `VS-50`, recorded as a digit continuation."""
+    document = read_pdf(_write(tmp_path, [_body("Some VS-", "50 mines and a POMZ-", "2 fuse.")]))
+
+    assert document.text == "Some VS-50 mines and a POMZ-2 fuse."
+    assert document.hyphenation == (
+        HyphenDecision(1, "VS", "50", "digit continuation", "VS-50"),
+        HyphenDecision(1, "POMZ", "2", "digit continuation", "POMZ-2"),
+    )

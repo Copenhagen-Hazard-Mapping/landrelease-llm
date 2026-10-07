@@ -25,6 +25,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from landrelease_llm.prose.chunking import Chunk
+from landrelease_llm.prose.markers import without_markers
 from landrelease_llm.prose.masking import Span, masked_content
 from landrelease_llm.prose.reader import ExtractedDocument
 
@@ -76,6 +77,8 @@ def document_row(
     name, version = parser.split(" ", 1)
     attrs: dict[str, Any] = {key: meta[key] for key in ("published", "edition_date") if meta.get(key)}
     attrs |= {"pages": len(document.page_starts), "masking": [[s, e, token] for s, e, token in spans]}
+    if document.note_markers:
+        attrs["note_markers"] = document.note_markers
     return {
         "sha256": document.sha256,
         "source_uri": document.file_name,
@@ -108,8 +111,11 @@ def _replacements(text: str, spans: Sequence[Span]) -> Callable[[str], str]:
 def chunk_rows(
     document: ExtractedDocument, chunks: Sequence[Chunk], spans: Sequence[Span], lang: str, count: Callable[[str], int]
 ) -> list[ChunkRow]:
-    """The `rag.chunk` rows for `chunks`: masked content, context and heading path; tokens counted."""
-    apply = _replacements(document.text, spans)
+    """The `rag.chunk` rows for `chunks`: masked content, context and heading path; tokens counted. In a document
+    with note markers, the BM25 text, the context and the heading path drop them; the content keeps them (A5, Q5)."""
+    masked = _replacements(document.text, spans)
+    apply = (lambda value: without_markers(masked(value))) if document.note_markers else masked
+    index_text = without_markers if document.note_markers else str
     rows = []
     for chunk in chunks:
         content = masked_content(document.text, spans, chunk.char_start, chunk.char_end)
@@ -121,7 +127,7 @@ def chunk_rows(
                 chunk.page_from,
                 chunk.page_to,
                 content,
-                " ".join(content.split()),
+                " ".join(index_text(content).split()),
                 apply(chunk.context) if chunk.context else None,
                 count(content),
                 chunk.char_start,

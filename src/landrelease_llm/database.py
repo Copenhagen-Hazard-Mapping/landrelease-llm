@@ -14,6 +14,7 @@ This module opens no connection and never writes to the process environment. Err
 the offending value but never the password.
 """
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -117,14 +118,25 @@ def guard_connection(host: str | None, port: int | str | None, dbname: str | Non
     _check_database(params)
 
 
+_KEY_INSIDE = re.compile(r"([A-Z][A-Z0-9_]*)=")
+
+
 def read_env_file(path: Path = ENV_FILE) -> dict[str, str]:
     """Return the keys of `.env` that have a value; an absent file gives an empty mapping.
 
-    Refuses a file holding `DATABASE_URL`: the production URL belongs in the owner's shell only.
+    Refuses a file holding `DATABASE_URL`: the production URL belongs in the owner's shell only. Refuses a value that
+    holds another key (`NAME=`), naming both keys and no value: a line appended without a line break before it
+    (owner, 2026-10-06). Lower-case URL parameters (`?sslmode=require`) are not keys.
     """
     values = dotenv_values(path)
     if PRODUCTION_URL_KEY in values:
         raise ConfigError(f"{path} holds {PRODUCTION_URL_KEY}; remove it — it is set only in the owner's shell")
+    for key, value in values.items():
+        merged = _KEY_INSIDE.search(value or "")
+        if merged:
+            raise ConfigError(
+                f"{path}: the value of {key} holds another key, {merged.group(1)}; a line break is missing before it"
+            )
     return {key: value for key, value in values.items() if value is not None}
 
 

@@ -21,3 +21,31 @@ Every idea taken from a paper is recorded here: the paper, the idea, and where i
 - **Where used:** `src/landrelease_llm/retrieval/fusion.py`, fusing BM25 and dense search; k and the depths
   are in `src/landrelease_llm/retrieval/rules/retrieval.json`. Written independently from the paper's
   formula.
+
+## Rules taken from the owner's review of the source documents
+
+Some rules files hold decisions the owner made by reading the source documents. Each is recorded here: the file, what
+it decides, and the source.
+
+### Words joined without a hyphen
+
+- **File:** `src/landrelease_llm/prose/rules/joined_words.json`.
+- **Decides:** a word split by a line-end hyphen that is joined without the hyphen, ahead of the reader's rule
+  (keep the hyphen unless the joined word occurs elsewhere in the document).
+- **Source:** the owner's review of the three prose documents, 2026-10-06: `underwriting` (IMAS 04.10).
+
+### Note-marker exceptions
+
+- **File:** `src/landrelease_llm/prose/rules/marker_exceptions.json`.
+- **Decides:** note markers the reader's rule cannot find, matched by a short text around the place, never by position.
+- **Source:** the owner's review of the REMOVED report, 2026-10-06: notes 8 and 77, each checked against the
+  note's text.
+
+### Reviewed glossary headwords
+
+- **File:** `src/landrelease_llm/prose/rules/reviewed_headwords.json` — a fingerprint only: the count, the SHA-256 of
+  the list (one headword per line) and one SHA-256 per headword; no glossary text.
+- **Decides:** what VP.5 of `scripts/check_prose_ingestion.py` compares the stored IMAS 04.10 headwords with.
+- **Source:** the owner's review of the 359 headwords against the PDF, 2026-10-06, corrected for G1 (`Foreword` is front
+  matter) and G2 (`victim`, `victim assistance`); fingerprint written 2026-10-07.
+

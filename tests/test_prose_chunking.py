@@ -36,7 +36,7 @@ def _contents(document: ExtractedDocument, chunks: list[Chunk]) -> list[str]:
 
 
 NUMBERED = {"kind": "numbered", "clause_pattern": r"^(\d+(?:\.\d+)*)\.?\s+\S", "front_matter": "front matter"}
-GLOSSARY = {"kind": "glossary", "headword_size": 10.0, "section": "Terms", "front_matter": "front matter"}
+GLOSSARY = {"kind": "glossary", "headword_sizes": [10.0], "section": "Terms", "front_matter": "front matter"}
 REPORT = {
     "kind": "report",
     "front_matter": "front matter",
@@ -364,3 +364,129 @@ def test_the_limit_is_measured_on_the_masked_text_when_names_are_masked() -> Non
     assert len(chunks) > 1
     assert all(c.token_count <= 12 for c in chunks)
     assert sum(len(c.content(document.text).split()) for c in chunks) == 3
+
+
+def _wrapped_report(*before_name: tuple) -> ExtractedDocument:
+    """Two entries: the first ends with ordinary text; the second's bold name wraps over two lines. Names and
+    headings are bold at 12, body text at 10, as in the REMOVED report."""
+    return _doc(
+        ("REMOVED", True, 12),
+        ("A. PLACE Governorate", True, 12),
+        ("NORTH FIELD: Mines Near a Village", True, 12),
+        ("Ref: 1", False, 10),
+        ("Area: hillside by the road", False, 10),
+        ("Findings: mines seen.", False, 10),
+        *before_name,
+        ("KONYA MINEFIELD: Family Killed in Unmarked Mine", True, 12),
+        ("Field", True, 12),
+        ("Ref: 2", False, 10),
+        ("Area: river bank", False, 10),
+        ("Findings: markers gone.", False, 10),
+    )
+
+
+def test_an_entry_name_wrapped_over_two_bold_lines_is_one_name_and_its_entry_starts_at_its_first_line() -> None:
+    """F1 (owner, 2026-10-06): before, the entry started at `Field` and its first line ended the previous entry."""
+    document = _wrapped_report()
+
+    chunks = chunk_document(document, REPORT, words, 40)
+
+    name = "KONYA MINEFIELD: Family Killed in Unmarked Mine Field"
+    north, konya = chunks[-2], chunks[-1]
+    assert konya.heading_path[-1] == name
+    assert konya.content(document.text).startswith("KONYA MINEFIELD: Family Killed in Unmarked Mine\nField\nRef: 2")
+    assert konya.context.splitlines()[0] == name
+    assert north.content(document.text).endswith("Findings: mines seen.")
+
+
+def test_a_governorate_or_chapter_heading_before_a_name_stays_out_of_it() -> None:
+    document = _doc(
+        ("REMOVED", True, 12),
+        ("A. PLACE Governorate", True, 12),
+        ("NORTH FIELD: Mines Near a Village", True, 12),
+        ("Ref: 1", False, 10),
+        ("Findings: mines seen.", False, 10),
+        ("4. MORE MINEFIELDS", True, 12),
+        ("SOUTH FIELD: Mines by the River", True, 12),
+        ("Ref: 2", False, 10),
+        ("Findings: markers gone.", False, 10),
+    )
+
+    chunks = chunk_document(document, REPORT, words, 40)
+
+    assert [c.heading_path for c in chunks] == [
+        ("REMOVED",),
+        ("REMOVED", "A. PLACE Governorate"),
+        ("REMOVED", "A. PLACE Governorate", "NORTH FIELD: Mines Near a Village"),
+        ("4. MORE MINEFIELDS",),
+        ("4. MORE MINEFIELDS", "SOUTH FIELD: Mines by the River"),
+    ]
+
+
+def test_a_bold_line_at_another_size_before_a_name_stays_out_of_it() -> None:
+    document = _wrapped_report(("A remark set in bold at body size.", True, 10))
+
+    chunks = chunk_document(document, REPORT, words, 40)
+
+    assert chunks[-1].heading_path[-1] == "KONYA MINEFIELD: Family Killed in Unmarked Mine Field"
+    assert chunks[-2].content(document.text).endswith("A remark set in bold at body size.")
+
+
+def test_everything_before_the_first_letter_heading_is_front_matter_even_a_bold_line_at_headword_size() -> None:
+    """G1 (owner, 2026-10-06): `Foreword` was taken as the first term."""
+    document = _doc(
+        ("Foreword", True, 10.0),
+        ("This standard was revised.", False, 10.0),
+        ("[ A ]", True, 12.0),
+        ("anti-personnel mine", True, 10.0),
+        ("a mine designed to injure people.", False, 10.0),
+    )
+
+    chunks = chunk_document(document, GLOSSARY_FULL, words, LIMIT)
+
+    assert [(c.heading_path, c.content(document.text)) for c in chunks] == [
+        (("front matter",), "Foreword\nThis standard was revised."),
+        (("Terms", "anti-personnel mine"), "anti-personnel mine\na mine designed to injure people."),
+    ]
+
+
+def test_a_headword_set_at_a_second_size_is_a_term_and_its_abbreviation_line_stays_with_it() -> None:
+    """G2 (owner, 2026-10-06): `victim` and `victim assistance` are bold at 9 pt; `VA` at 10 pt was the term."""
+    document = _doc(
+        ("[ V ]", True, 12.0),
+        ("verification", True, 10.0),
+        ("confirmation of requirements.", False, 10.0),
+        ("victim", True, 9.0),
+        ("persons who suffered harm.", False, 10.0),
+        ("victim assistance", True, 9.0),
+        ("VA", True, 10.0),
+        ("help for victims.", False, 10.0),
+    )
+
+    chunks = chunk_document(document, {**GLOSSARY_FULL, "headword_sizes": [10.0, 9.0]}, words, LIMIT)
+
+    assert [(c.heading_path, c.content(document.text)) for c in chunks] == [
+        (("Terms", "verification"), "verification\nconfirmation of requirements."),
+        (("Terms", "victim"), "victim\npersons who suffered harm."),
+        (("Terms", "victim assistance"), "victim assistance\nVA\nhelp for victims."),
+    ]
+
+
+def test_in_a_glossary_a_bold_line_ending_in_a_full_stop_is_never_part_of_a_headword() -> None:
+    """Owner, 2026-10-06: IMAS 04.10 Annex A, 5.2 sets terms in bold, lower case, without punctuation ("no full
+    stop"). A definition's last line set bold at 9 pt (`community liaison.`) joined the next headword's run."""
+    document = _doc(
+        ("[ C ]", True, 12.0),
+        ("community liaison", True, 10.0),
+        ("work with communities, see", False, 10.0),
+        ("community liaison.", True, 9.0),
+        ("public information dissemination", True, 10.0),
+        ("informing the public.", False, 10.0),
+    )
+
+    chunks = chunk_document(document, {**GLOSSARY_FULL, "headword_sizes": [10.0, 9.0]}, words, LIMIT)
+
+    assert [(c.heading_path, c.content(document.text)) for c in chunks] == [
+        (("Terms", "community liaison"), "community liaison\nwork with communities, see\ncommunity liaison."),
+        (("Terms", "public information dissemination"), "public information dissemination\ninforming the public."),
+    ]

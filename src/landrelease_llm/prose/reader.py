@@ -4,12 +4,15 @@
 """Reading a prose PDF into one normalised text — the reference for every chunk offset.
 
 Each line is normalised (NFKC: ligatures expanded, no-break spaces as spaces; runs of whitespace
-collapsed); a word hyphenated at a line end is joined — without the hyphen when the joined word
-occurs elsewhere in the document or neither form does, with it when the hyphenated word occurs
-elsewhere or the continuation is capitalised; a dash (double hyphen) or a hyphen after a space or a
-digit is never joined. Lines are joined by newlines. Every character keeps its page, also across a page break
-inside a joined word; every line keeps its font weight and size for the chunker. Images are
-counted, logged per page and skipped. The checksum is taken over the bytes that are parsed.
+collapsed). A word hyphenated at a line end is joined (owner, 2026-10-06): without the hyphen when the
+owner's list of words joined without a hyphen names it (`rules/joined_words.json`) or the joined word occurs
+elsewhere in the document; with it otherwise, and always when the continuation is capitalised. An apostrophe
+belongs to the word before the hyphen (`no-man's-` + `land`). A word followed by a digit is a designation and
+joins with its hyphen and no space (`VS-` + `50` → `VS-50`). A dash (double hyphen) or a hyphen after a space
+or a digit is never joined. Every decision is kept with its page, for a report. Lines are joined by newlines.
+Every character keeps its page, also across a page break inside a joined word; every line keeps its size and
+whether it is bold — every visible character bold (owner, 2026-10-06) — for the chunker. Images are counted,
+logged per page and skipped. The checksum is taken over the bytes that are parsed.
 
 Running headers and page-number lines are removed before the text is assembled (owner, 2026-09-30);
 the page of every remaining character is kept.
@@ -21,12 +24,14 @@ but page numbers and counts.
 import bisect
 import hashlib
 import io
+import json
 import logging
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
 
 import pdfplumber
@@ -36,9 +41,11 @@ from landrelease_llm.database import ConfigError
 logger = logging.getLogger(__name__)
 
 DOCUMENTS_DIR_KEY = "DOCUMENTS_DIR"
-_HYPHEN_END = re.compile(r"([A-Za-z]+)-$")
+_HYPHEN_END = re.compile(r"([A-Za-z][A-Za-z'’]*)-$")
+_WORD = r"[A-Za-z][A-Za-z'’]*"
 _WORD_START = re.compile(r"^([a-z]+)")
-_CAPITAL_START = re.compile(r"^[A-Z]")
+_CAPITAL_START = re.compile(r"^([A-Z][A-Za-z]*)")
+_DIGIT_START = re.compile(r"^(\d[\d.]*\d|\d)")
 _PAGE_NUMBER = re.compile(r"^\d{1,3}$")
 
 
@@ -55,6 +62,32 @@ class TextLine:
 
 
 @dataclass(frozen=True)
+class HyphenDecision:
+    page: int
+    before: str
+    after: str
+    rule: str
+    result: str
+
+
+def hyphen_decision(before: str, after: str, vocabulary: set[str], joined_words: set[str]) -> tuple[str, str]:
+    """The word a line-end hyphen splits, and the rule that decided it: the owner's list first, then the joined
+    word found elsewhere in the document; otherwise the hyphen stays. Both sets hold case-folded words."""
+    plain = f"{before}{after}"
+    if plain.casefold() in joined_words:
+        return plain, "joined-words list"
+    if plain.casefold() in vocabulary:
+        return plain, "joined word elsewhere"
+    return f"{before}-{after}", "hyphen kept"
+
+
+def load_joined_words() -> list[str]:
+    """The owner's list of words joined without a hyphen (Q2, 2026-10-06; its source in `PROVENANCE.md`)."""
+    raw = resources.files("landrelease_llm.prose").joinpath("rules", "joined_words.json").read_text(encoding="utf-8")
+    return json.loads(raw)
+
+
+@dataclass(frozen=True)
 class ExtractedDocument:
     file_name: str
     sha256: str
@@ -62,6 +95,8 @@ class ExtractedDocument:
     lines: list[TextLine]
     page_starts: list[int]
     images: int
+    hyphenation: tuple[HyphenDecision, ...] = ()
+    note_markers: int = 0  # set by `prose.markers.mark_notes`
 
     def page_of(self, offset: int) -> int:
         """The 1-based page of the character at `offset`."""
@@ -106,7 +141,8 @@ def _raw_lines(pdf: pdfplumber.PDF, file_name: str) -> tuple[list[_RawLine], int
             chars = [c for c in line["chars"] if c["text"].strip()]
             if text and chars:
                 first = chars[0]
-                lines.append(_RawLine(text, number, "Bold" in first["fontname"], round(float(first["size"]), 1)))
+                bold = all("Bold" in c["fontname"] for c in chars)  # every visible character, A2
+                lines.append(_RawLine(text, number, bold, round(float(first["size"]), 1)))
     return lines, images
 
 
@@ -136,32 +172,34 @@ def _drop_running_lines(lines: list[_RawLine], file_name: str) -> list[_RawLine]
 
 
 def _vocabulary(lines: list[_RawLine]) -> set[str]:
-    return {word.casefold() for line in lines for word in re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)*", line.text)}
+    words = rf"{_WORD}(?:-{_WORD})*"
+    return {word.casefold() for line in lines for word in re.findall(words, line.text)}
 
 
-def _joined(before: str, after: str, vocabulary: set[str]) -> str:
-    """The word a line-end hyphen splits, joined with or without its hyphen."""
-    plain, hyphenated = f"{before}{after}", f"{before}-{after}"
-    if plain.casefold() not in vocabulary and hyphenated.casefold() in vocabulary:
-        return hyphenated
-    return plain
+Join = tuple[str, str, str, str]  # before, after, rule, result
 
 
-def _hyphen_join(text: str, next_line: str, vocabulary: set[str]) -> str | None:
-    """`text` with its line-end hyphen resolved for `next_line`, or None when there is none to resolve.
+def _hyphen_join(text: str, next_line: str, vocabulary: set[str], joined_words: set[str]) -> tuple[str, Join] | None:
+    """`text` with its line-end hyphen resolved for `next_line`, and the decision; None when there is none.
 
     The result ends where `next_line`'s first word starts, so `next_line` is appended unchanged. Only
-    a line ending in exactly one hyphen directly after a letter is joined: a double hyphen (a dash)
-    or a hyphen after a space or a digit never is. A capitalised continuation keeps the hyphen
-    (`Iran-` + `PLACE` → `Iran-PLACE`, owner, 2026-09-30).
+    a line ending in exactly one hyphen directly after a letter or an apostrophe word is joined: a double
+    hyphen (a dash) or a hyphen after a space or a digit never is. A capitalised continuation keeps the
+    hyphen (`Iran-` + `PLACE` → `Iran-PLACE`, owner, 2026-09-30).
     """
-    hyphen, start = _HYPHEN_END.search(text), _WORD_START.match(next_line)
-    if hyphen and _CAPITAL_START.match(next_line):
-        return text
-    if not (hyphen and start):
+    hyphen = _HYPHEN_END.search(text)
+    if not hyphen:
         return None
-    joined = _joined(hyphen.group(1), start.group(1), vocabulary)
-    return text[: hyphen.start()] + joined[: len(joined) - len(start.group(1))]
+    before, capital, start = hyphen.group(1), _CAPITAL_START.match(next_line), _WORD_START.match(next_line)
+    if capital:
+        return text, (before, capital.group(1), "capitalised continuation", f"{before}-{capital.group(1)}")
+    digits = _DIGIT_START.match(next_line)
+    if digits:  # a designation such as VS-50 (owner, 2026-10-06)
+        return text, (before, digits.group(1), "digit continuation", f"{before}-{digits.group(1)}")
+    if not start:
+        return None
+    joined, rule = hyphen_decision(before, start.group(1), vocabulary, joined_words)
+    return text[: hyphen.start()] + joined[: len(joined) - len(start.group(1))], (before, start.group(1), rule, joined)
 
 
 def _page_starts(first_offsets: Mapping[int, int], pages: int, end: int) -> list[int]:
@@ -173,12 +211,18 @@ def _page_starts(first_offsets: Mapping[int, int], pages: int, end: int) -> list
     return starts
 
 
-def _assemble(lines: list[_RawLine], pages: int) -> tuple[str, list[TextLine], list[int]]:
-    """Join the lines into one text, repairing line-end hyphenation; record lines and page starts."""
+def _assemble(
+    lines: list[_RawLine], pages: int, joined_words: set[str]
+) -> tuple[str, list[TextLine], list[int], list[HyphenDecision]]:
+    """Join the lines into one text, repairing line-end hyphenation; record lines, page starts and decisions."""
     vocabulary = _vocabulary(lines)
-    text, out, first_offsets = "", [], {}
+    text, out, first_offsets, decisions = "", [], {}, []
     for line in lines:
-        joined = _hyphen_join(text, line.text, vocabulary) if out else None
+        resolved = _hyphen_join(text, line.text, vocabulary, joined_words) if out else None
+        joined = None
+        if resolved is not None:
+            joined, (before, after, rule, result) = resolved
+            decisions.append(HyphenDecision(out[-1].page, before, after, rule, result))
         text = joined if joined is not None else (text + "\n" if out else text)
         first_offsets.setdefault(line.page, len(text))
         text += line.text
@@ -187,15 +231,17 @@ def _assemble(lines: list[_RawLine], pages: int) -> tuple[str, list[TextLine], l
         else:
             last = out[-1]
             out[-1] = TextLine(last.start, len(text), last.page, last.bold, last.size)
-    return text, out, _page_starts(first_offsets, pages, len(text))
+    return text, out, _page_starts(first_offsets, pages, len(text)), decisions
 
 
-def read_pdf(path: Path) -> ExtractedDocument:
-    """The PDF at `path` as one normalised text with its lines, page starts and image count."""
+def read_pdf(path: Path, joined_words: Collection[str] = ()) -> ExtractedDocument:
+    """The PDF at `path` as one normalised text with its lines, page starts, image count and hyphen decisions;
+    `joined_words` is the owner's list of words joined without a hyphen."""
     data = path.read_bytes()
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         lines, images = _raw_lines(pdf, path.name)
         pages = len(pdf.pages)
     lines = _drop_running_lines(lines, path.name)
-    text, text_lines, page_starts = _assemble(lines, pages)
-    return ExtractedDocument(path.name, hashlib.sha256(data).hexdigest(), text, text_lines, page_starts, images)
+    text, text_lines, page_starts, decisions = _assemble(lines, pages, {w.casefold() for w in joined_words})
+    checksum = hashlib.sha256(data).hexdigest()
+    return ExtractedDocument(path.name, checksum, text, text_lines, page_starts, images, tuple(decisions))

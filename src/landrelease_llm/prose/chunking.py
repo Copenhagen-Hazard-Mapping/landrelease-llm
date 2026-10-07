@@ -5,13 +5,15 @@
 
 Three kinds of structure, chosen by the document's rule (owner, 2026-09-29/30):
 - `numbered` (IMAS 07.11): a unit per numbered clause; `heading_path` is the chain of clauses.
-- `glossary` (IMAS 04.10): a unit per term, from a headword — a run of bold lines at body size — to the
+- `glossary` (IMAS 04.10): a unit per term, from a headword — a run of bold lines at a headword size — to the
   next run or letter heading (`[ W ]`, a marker in no unit); an abbreviation line in the run stays in
   the term's text, not in its headword. Then Annex A, numbered, `heading_path` starting with its heading;
   then the amendment record as one unit, cut at its amendment numbers in sequence.
-- `report` (REMOVED): chapters and governorate sections as headings; a minefield entry from the line before
-  its marker (`Ref:`) to the next entry or heading. An entry's chunks carry its header in `context`
-  (name, section, the `Area` line) and its name last in `heading_path`, so P5 can reassemble it. The
+- `report` (REMOVED): chapters and governorate sections as headings; a minefield entry from its name — the line
+  before its marker (`Ref:`), with the bold lines at that size above it when the name wraps (owner,
+  2026-10-06), never a chapter or section heading — to the next entry or heading. An entry's chunks carry
+  its header in `context` (name, section, the `Area` line) and its name last in `heading_path`, so P5 can
+  reassemble it. The
   notes follow the last chapter: one unit per note, a note starting only at the next expected number
   (`note <n>` last in `heading_path`); missing numbers are logged, never guessed.
 
@@ -186,8 +188,10 @@ def _numbered_units(document: ExtractedDocument, rule: Mapping[str, Any]) -> lis
     return units
 
 
-def _is_headword(line: TextLine, rule: Mapping[str, Any]) -> bool:
-    return line.bold and line.size == rule["headword_size"]
+def _is_headword(line: TextLine, text: str, rule: Mapping[str, Any]) -> bool:
+    """Bold at a headword size, and not ending in a full stop: IMAS 04.10 Annex A, 5.2 sets terms without
+    punctuation, so a bold line ending in a full stop is a definition's end (owner, 2026-10-06)."""
+    return line.bold and line.size in rule["headword_sizes"] and not text.rstrip().endswith(".")
 
 
 def _heading_index(document: ExtractedDocument, spec: Mapping[str, Any] | None) -> int | None:
@@ -204,21 +208,27 @@ def _heading_index(document: ExtractedDocument, spec: Mapping[str, Any] | None) 
 def _term_units(document: ExtractedDocument, rule: Mapping[str, Any], end: int) -> list[_Unit]:
     """Front matter and one unit per term among lines 0..`end`: a term from its headword run to the next
     run or letter heading. Letter headings are markers, in no unit; abbreviation lines in a run stay in
-    the term's text but not in its headword."""
+    the term's text but not in its headword. When the rule has letter headings, everything before the first
+    is front matter (owner, 2026-10-06: `Foreword` is no term)."""
     lines, texts = document.lines, _line_texts(document)
     letter = re.compile(rule.get("letter_pattern", r"(?!)"))
     abbreviation = re.compile(rule.get("abbreviation_pattern", r"(?!)"))
+
+    def _headword_at(i: int) -> bool:
+        return _is_headword(lines[i], texts[i], rule)
+
+    first_letter = next((i for i in range(end) if letter.match(texts[i])), 0)
     marks = [
         i
-        for i in range(end)
-        if letter.match(texts[i]) or (_is_headword(lines[i], rule) and not (i and _is_headword(lines[i - 1], rule)))
+        for i in range(first_letter, end)
+        if letter.match(texts[i]) or (_headword_at(i) and not (i and _headword_at(i - 1)))
     ]
     units = [_Unit(0, _offset(document, marks[0] if marks else end), (rule["front_matter"],))]
     for n, first in enumerate(marks):
         if letter.match(texts[first]):
             continue
         last = first
-        while last + 1 < end and _is_headword(lines[last + 1], rule):
+        while last + 1 < end and _headword_at(last + 1):
             last += 1
         words = [texts[first], *(t for t in texts[first + 1 : last + 1] if not abbreviation.match(t))]
         following = marks[n + 1] if n + 1 < len(marks) else end
@@ -277,13 +287,30 @@ def _note_units(document: ExtractedDocument, rule: Mapping[str, Any], first: int
     ]
 
 
-def _report_marks(texts: list[str], rule: Mapping[str, Any], end: int) -> list[tuple[int, str]]:
+def _name_start(lines: list[TextLine], texts: list[str], last: int, headings: re.Pattern[str]) -> int:
+    """The first line of an entry name ending at line `last`: a bold name extends upwards over the bold lines at
+    its size, never over a chapter or section heading."""
+    first = last
+    while (
+        first > 0
+        and lines[first].bold
+        and lines[first - 1].bold
+        and lines[first - 1].size == lines[last].size
+        and not headings.match(texts[first - 1])
+    ):
+        first -= 1
+    return first
+
+
+def _report_marks(document: ExtractedDocument, rule: Mapping[str, Any], end: int) -> list[tuple[int, str]]:
     """(line index, kind) for every chapter, section and entry start among lines 0..`end`, in order."""
+    texts = _line_texts(document)
     chapter, section = re.compile(rule["chapter_pattern"]), re.compile(rule["section_pattern"])
+    headings = re.compile(f"{rule['chapter_pattern']}|{rule['section_pattern']}")
     marks = []
     for i in range(end):
         if i + 1 < end and texts[i + 1].startswith(rule["entry_marker"]):
-            marks.append((i, "entry"))
+            marks.append((_name_start(document.lines, texts, i, headings), "entry"))
         elif chapter.match(texts[i]):
             marks.append((i, "chapter"))
         elif section.match(texts[i]):
@@ -299,20 +326,23 @@ def _entry(
     rule: Mapping[str, Any],
 ) -> _Unit:
     """An entry unit over lines `span` (first, past-last): field-label cuts, and its header as context —
-    the entry's name, its section if any, and its first `context_field` line."""
+    the entry's name (its lines up to the marker, joined by a space), its section if any, and its first
+    `context_field` line."""
     lines, texts = document.lines[span[0] : span[1]], _line_texts(document)[span[0] : span[1]]
     cuts = [line.start for line, text in zip(lines, texts, strict=True) if text.startswith(tuple(rule["field_labels"]))]
     area = [text for text in texts if text.startswith(rule["context_field"])][:1]
-    header = [texts[0], *([section] if section else []), *area]
-    return _Unit(lines[0].start, _offset(document, span[1]), (*path, texts[0]), "\n".join(header), cuts)
+    marker = next(k for k, text in enumerate(texts) if text.startswith(rule["entry_marker"]))
+    name = " ".join(texts[:marker])
+    header = [name, *([section] if section else []), *area]
+    return _Unit(lines[0].start, _offset(document, span[1]), (*path, name), "\n".join(header), cuts)
 
 
 def _report_units(document: ExtractedDocument, rule: Mapping[str, Any]) -> list[_Unit]:
     """Front matter, chapters, sections and entries up to the notes; then one unit per note."""
     lines, texts = document.lines, _line_texts(document)
-    notes = _notes_start(texts, _report_marks(texts, rule, len(lines)), rule)
+    notes = _notes_start(texts, _report_marks(document, rule, len(lines)), rule)
     end = notes if notes is not None else len(lines)
-    marks = _report_marks(texts, rule, end)
+    marks = _report_marks(document, rule, end)
     units = [_Unit(0, _offset(document, marks[0][0] if marks else end), (rule["front_matter"],))]
     chapter = section = None
     for n, (index, kind) in enumerate(marks):
@@ -327,6 +357,13 @@ def _report_units(document: ExtractedDocument, rule: Mapping[str, Any]) -> list[
         else:
             units.append(_Unit(lines[index].start, _offset(document, following), path))
     return units + (_note_units(document, rule, notes) if notes is not None else [])
+
+
+def notes_offset(document: ExtractedDocument, rule: Mapping[str, Any]) -> int | None:
+    """Where a report's notes begin, as a text offset; None without notes."""
+    texts = _line_texts(document)
+    first = _notes_start(texts, _report_marks(document, rule, len(texts)), rule)
+    return None if first is None else document.lines[first].start
 
 
 _UNITS = {"numbered": _numbered_units, "glossary": _glossary_units, "report": _report_units}

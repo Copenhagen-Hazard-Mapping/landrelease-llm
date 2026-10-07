@@ -4,10 +4,13 @@
 """Synthetic PDFs for the tests, written byte by byte — no PDF library, no source content.
 
 Each page is a list of lines (text, bold, size), drawn top-down in Helvetica or Helvetica-Bold with
-WinAnsi encoding, so typographic quotes (’ ”) are available. A page may carry a 1×1 image.
+WinAnsi encoding, so typographic quotes (’ ”) are available. A line's text may instead be a list of
+(segment, bold) pairs, drawn in turn on one line, to mix fonts (the line's own bold is then not read).
+A page may carry a 1×1 image.
 """
 
-Line = tuple[str, bool, int]
+Segment = tuple[str, bool]
+Line = tuple[str | list[Segment], bool, int]
 
 
 def _escape(text: str) -> bytes:
@@ -18,8 +21,12 @@ def _escape(text: str) -> bytes:
 def _content(lines: list[Line], image: bool) -> bytes:
     parts, y = [], 760
     for text, bold, size in lines:
-        font = b"/F2" if bold else b"/F1"
-        parts.append(b"BT " + font + b" %d Tf 72 %d Td (" % (size, y) + _escape(text) + b") Tj ET")
+        segments = text if isinstance(text, list) else [(text, bold)]
+        shown = b" ".join(
+            (b"/F2" if seg_bold else b"/F1") + b" %d Tf (" % size + _escape(segment) + b") Tj"
+            for segment, seg_bold in segments
+        )
+        parts.append(b"BT 72 %d Td " % y + shown + b" ET")
         y -= size + 6
     if image:
         parts.append(b"q 50 0 0 50 300 300 cm /Im1 Do Q")

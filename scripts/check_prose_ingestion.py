@@ -1,26 +1,34 @@
 # Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
 # SPDX-License-Identifier: Apache-2.0
 
-"""The P3 checks VP.2, VP.5, VP.5b and VP.6 on the development database — read-only, run by the owner.
+"""The P3 checks VP.2, VP.5, VP.5b, VP.6 and A4 on the development database — read-only, run by the owner.
 
     (cd landrelease-llm && .venv/bin/python scripts/check_prose_ingestion.py)
 
 Reads `DEV_DATABASE_URL` (guarded: loopback, port 5433), `DOCUMENTS_DIR` and `MASK_NAMES_FILE` from `.env`;
 the database in a read-only transaction that is rolled back. Prints counts only — never chunk text, a
-heading or a name. Exit 0 only when all four hold (VP.5 and VP.5b as amended by the owner, 2026-10-01).
+heading or a name. Exit 0 only when all five hold (VP.5 and VP.5b as amended by the owner, 2026-10-01, and
+reopened in the P3 follow-up, 2026-10-06). Each document is read as the ingestion reads it (`read_source`).
 
 - VP.2: each document of `rules/documents.json` is read again; its SHA-256 must find its row; the masking
   spans found again must equal those stored in `attrs`; every chunk's content must equal the source at its
   offsets, masked by those spans (masking per document, so `[PERSON-n]` numbers are stable).
-- VP.5: 373 glossary term units. Terms are found independently of the chunker — runs of bold lines at the
-  headword size before the annex — and every term chunk must lie inside one term; all chunks of a term share
-  its `heading_path`. Split terms are reported.
-- VP.5b: 15 minefield entries, found independently from their marker line (`Ref:`; the entry starts on the
-  line before). No chunk spans two entries; every chunk of an entry carries the entry's name last in
-  `heading_path` and its header in `context`; taken in `seq` order the chunks start at the entry's start,
-  leave only whitespace between them, never overlap, and end where only whitespace precedes the next
-  structural unit. Where later chunks start — field label, sentence, word — is reported, as information.
+- VP.5: the stored glossary headwords, in order, equal the owner's reviewed list (follow-up, owner, 2026-10-07):
+  their fingerprint is compared with `rules/reviewed_headwords.json`, and a mismatch names the first differing
+  position. Terms found as runs of bold lines at a headword size (the chunker's own rule, so information only)
+  check that every term chunk lies inside one term and all chunks of a term share its `heading_path`; no headword
+  contains a sentence end (no longer independent of the chunker, which applies the same rule), and every term has
+  text beyond its headword. Split terms are reported.
+- VP.5b: 15 minefield entries, found from their marker line (`Ref:`); a name is the line before it, or the two
+  lines before it when only the first of them matches the name pattern `PLACE[ MINEFIELD(S)]: Title` (markers
+  removed) — without the bold flag; the stored unit before an entry does not end with a line that matches the
+  pattern or equals the first line of the entry's name. No chunk spans two entries; every chunk of an entry
+  carries the entry's name last in `heading_path` and its header in `context`; taken in `seq` order the chunks
+  start at the entry's start, leave only whitespace between them, never overlap, and end where only whitespace
+  precedes the next structural unit. Where later chunks start — field label, sentence, word — is reported, as
+  information.
 - VP.6: documents without `data_terms`.
+- A4: no reviewed name variant occurs, as a substring, in any chunk's content, context or heading path.
 """
 
 import re
@@ -36,11 +44,14 @@ from typing import Any, NamedTuple
 import psycopg
 
 from landrelease_llm.database import read_env_file, require_dev_url
+from landrelease_llm.prose.headwords import first_difference, load_reviewed_headwords
+from landrelease_llm.prose.markers import load_marker_exceptions, read_source, without_markers
 from landrelease_llm.prose.masking import Span, load_names, mask, masked_content, names_file
-from landrelease_llm.prose.reader import ExtractedDocument, documents_dir, read_pdf
+from landrelease_llm.prose.reader import ExtractedDocument, documents_dir, load_joined_words
 from landrelease_llm.prose.store import load_document_rules
 
-EXPECTED_TERMS = 373  # owner's amendment, 2026-10-01
+NAME = re.compile(r"^[A-Z0-9][A-Z0-9 '’/\-.]*[A-Z0-9]:\s")  # PLACE[ MINEFIELD(S)]: Title
+SENTENCE_IN_HEADWORD = re.compile(r"\.(\s|$)")
 EXPECTED_ENTRIES = 15  # owner's amendment, 2026-10-01
 SENTENCE_END = (".", "!", "?", '"', "”", ")")
 
@@ -71,7 +82,8 @@ class Stored:
 
 def load(conn: psycopg.Connection, meta: Mapping[str, Any], directory: Path, names: Sequence[Sequence[str]]) -> Stored:
     """The document read again, its spans found again, and its stored row and chunks (none if not found)."""
-    document = read_pdf(directory / meta["file"])
+    exceptions = load_marker_exceptions().get(meta["file"], [])
+    document, _ = read_source(directory / meta["file"], meta["chunking"], load_joined_words(), exceptions)
     spans = mask(document.text, names)[1] if meta["masking"] else []
     found = conn.execute(DOCUMENT, [document.sha256]).fetchone()
     if found is None:
@@ -109,16 +121,20 @@ def _term_bounds(document: ExtractedDocument, rule: Mapping[str, Any]) -> tuple[
     lines, texts = document.lines, _texts(document)
     ends = (_first_line(document, rule.get("annex")), _first_line(document, rule.get("record")), len(lines))
     last = min(i for i in ends if i is not None)
-    bold = [line.bold and line.size == rule["headword_size"] for line in lines[:last]]
-    starts = [lines[i].start for i, b in enumerate(bold) if b and not (i and bold[i - 1])]
+    bold = [
+        line.bold and line.size in rule["headword_sizes"] and not texts[i].rstrip().endswith(".")
+        for i, line in enumerate(lines[:last])
+    ]
     letter = re.compile(rule["letter_pattern"])
+    first_letter = next((i for i in range(last) if letter.match(texts[i])), 0)
+    starts = [lines[i].start for i, b in enumerate(bold) if b and i >= first_letter and not (i and bold[i - 1])]
     letters = [lines[i].start for i in range(last) if letter.match(texts[i])]
     end = lines[last].start if last < len(lines) else len(document.text)
     return starts, sorted([*starts, *letters, end])
 
 
 def check_terms(stored: Stored) -> bool:
-    """VP.5 (amended): 373 term units, no chunk across two terms, one heading path per term."""
+    """VP.5 (reopened): the headwords equal the reviewed list; no chunk across two terms, one heading path per term."""
     rule = stored.meta["chunking"]
     starts, bounds = _term_bounds(stored.document, rule)
     term_starts, by_term, across = set(starts), defaultdict(list), 0
@@ -132,12 +148,22 @@ def check_terms(stored: Stored) -> bool:
     units = sum(i == 0 or chunks[i - 1].heading_path != r.heading_path for i, r in enumerate(chunks))
     mixed = sum(len({tuple(r.heading_path) for r in rs}) > 1 for rs in by_term.values())
     split = sum(len(rs) > 1 for rs in by_term.values())
+    texts: dict[tuple[str, ...], list[str]] = defaultdict(list)
+    for r in chunks:
+        texts[tuple(r.heading_path)].append(r.content)
+    sentence = sum(bool(SENTENCE_IN_HEADWORD.search(path[-1])) for path in texts)
+    bare = sum(len(" ".join(" ".join(parts).split())) <= len(path[-1]) + 1 for path, parts in texts.items())
+    headwords = [path[-1] for path in texts]  # in order of first appearance, one per term
+    reviewed = load_reviewed_headwords()
+    differs = first_difference(headwords, reviewed)
     print(
-        f"VP.5: term units {units} (chunker), terms in the PDF {len(starts)} (bold runs), with chunks {len(by_term)}; "
-        f"term chunks {len(chunks)}, across two terms {across}, terms with mixed heading paths {mixed}; split {split}"
+        f"VP.5: headwords {len(headwords)}, reviewed {reviewed['count']}, "
+        f"{'equal to the reviewed list' if differs is None else f'first difference at position {differs}'}; "
+        f"term units {units} (chunker), bold runs {len(starts)} (information), with chunks {len(by_term)}; "
+        f"term chunks {len(chunks)}, across two terms {across}, terms with mixed heading paths {mixed}; split {split}; "
+        f"headwords with a sentence end {sentence}, terms without text beyond the headword {bare}"
     )
-    counts = (units, len(starts), len(by_term))
-    return counts == (EXPECTED_TERMS,) * 3 and across == 0 and mixed == 0
+    return differs is None and across == 0 and mixed == 0 and sentence == 0 and bare == 0
 
 
 def _structural(document: ExtractedDocument, rule: Mapping[str, Any], starts: list[int]) -> set[int]:
@@ -171,13 +197,38 @@ def _split_kinds(entries: Mapping[int, list[Row]], labels: tuple[str, ...]) -> C
     return Counter(_split_kind(a, b, labels) for rows in entries.values() for a, b in pairwise(rows))
 
 
+def _entry_names(stored: Stored, rule: Mapping[str, Any]) -> tuple[list[int], list[str], list[str], int]:
+    """Each entry's start, name and first name line, found without the bold flag; names the pattern misses."""
+    document, texts, lines = stored.document, _texts(stored.document), stored.document.lines
+    starts, names, first_lines, unmatched = [], [], [], 0
+    for i in (i for i, t in enumerate(texts) if i > 1 and t.startswith(rule["entry_marker"])):
+        first = next((k for k in (i - 1, i - 2) if NAME.match(without_markers(texts[k]))), i - 1)
+        unmatched += not NAME.match(without_markers(texts[first]))
+        parts = [masked_content(document.text, stored.spans, lines[k].start, lines[k].end) for k in range(first, i)]
+        starts.append(lines[first].start)
+        names.append(without_markers(" ".join(parts)))
+        first_lines.append(without_markers(parts[0]))
+    return starts, names, first_lines, unmatched
+
+
+def _stray_name_lines(stored: Stored, entries: Mapping[int, list[Row]], first_lines: Sequence[str]) -> int:
+    """Entries whose stored previous unit ends with a name line: one matching the name pattern, or the first line of
+    the entry's own name (owner, 2026-10-06: read what is stored, not the PDF's lines)."""
+    position = {r.seq: i for i, r in enumerate(stored.rows)}
+    stray = 0
+    for k, rows in entries.items():
+        i = position[rows[0].seq]
+        if k < 0 or i == 0:
+            continue
+        last = without_markers(stored.rows[i - 1].content.rstrip().splitlines()[-1]).strip()
+        stray += bool(NAME.match(last)) or last == first_lines[k].strip()
+    return stray
+
+
 def check_entries(stored: Stored) -> bool:
-    """VP.5b (amended): 15 entries, none spanned, identity carried, exact reassembly."""
+    """VP.5b (reopened): 15 entries, names by the pattern, none spanned, identity carried, exact reassembly."""
     rule, document = stored.meta["chunking"], stored.document
-    texts, lines = _texts(document), document.lines
-    first = [i - 1 for i, t in enumerate(texts) if i and t.startswith(rule["entry_marker"])]
-    starts = [lines[i].start for i in first]
-    names = [masked_content(document.text, stored.spans, lines[i].start, lines[i].end) for i in first]
+    starts, names, first_lines, unmatched = _entry_names(stored, rule)
     spanned = sum(any(r.start < s < r.end for s in starts) for r in stored.rows)
     entries: dict[int, list[Row]] = defaultdict(list)
     for r in (r for r in stored.rows if r.context is not None):
@@ -189,12 +240,29 @@ def check_entries(stored: Stored) -> bool:
         for k, rows in entries.items()
     )
     kinds = _split_kinds(entries, tuple(rule["field_labels"]))
+    stray = _stray_name_lines(stored, entries, first_lines)
     print(
         f"VP.5b: entries in the PDF {len(starts)}, with chunks {len(entries)}, reassembled exactly {good}; "
+        f"names off the pattern {unmatched}, name lines left in a previous unit {stray}; "
         f"chunks spanning two entries {spanned}; entry chunks {sum(map(len, entries.values()))}; "
         f"later chunks starting at: {dict(sorted(kinds.items()))}"
     )
-    return len(starts) == len(entries) == good == EXPECTED_ENTRIES and spanned == 0 and -1 not in entries
+    found = len(starts) == len(entries) == good == EXPECTED_ENTRIES
+    return found and unmatched == 0 and stray == 0 and spanned == 0 and -1 not in entries
+
+
+def check_names(stored: Sequence[Stored], persons: Sequence[Sequence[str]]) -> bool:
+    """A4: no reviewed name variant, as a substring, in any chunk's content, context or heading path."""
+    variants = {variant for person in persons for variant in person}
+    found = sum(
+        variant in field
+        for s in stored
+        for r in s.rows
+        for field in (r.content, r.context or "", " > ".join(r.heading_path or []))
+        for variant in variants
+    )
+    print(f"A4: reviewed name variants {len(variants)}; occurrences in chunk content, context or heading path {found}")
+    return found == 0
 
 
 def _run(conn: psycopg.Connection, env: Mapping[str, str], rules: Sequence[Mapping[str, Any]]) -> bool:
@@ -207,8 +275,9 @@ def _run(conn: psycopg.Connection, env: Mapping[str, str], rules: Sequence[Mappi
     vp5, vp5b = check_terms(by_kind["glossary"]), check_entries(by_kind["report"])
     documents, without = conn.execute(NO_TERMS).fetchone()
     print(f"VP.6: documents {documents}, without data_terms {without}")
-    print(f"pass: VP.2 {vp2}, VP.5 {vp5}, VP.5b {vp5b}, VP.6 {without == 0}")
-    return vp2 and vp5 and vp5b and without == 0
+    a4 = check_names(stored, names)
+    print(f"pass: VP.2 {vp2}, VP.5 {vp5}, VP.5b {vp5b}, VP.6 {without == 0}, A4 {a4}")
+    return vp2 and vp5 and vp5b and without == 0 and a4
 
 
 def main() -> int:

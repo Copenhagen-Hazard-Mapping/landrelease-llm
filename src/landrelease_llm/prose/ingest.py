@@ -5,24 +5,29 @@
 
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.prose.ingest)
 
-Reads `DOCUMENTS_DIR`, `MASK_NAMES_FILE` and `DEV_DATABASE_URL` from `.env` (the URL passes the local
-guard). For each document in `rules/documents.json`: read, chunk under the token limit counted with the
+Reads `DOCUMENTS_DIR`, `MASK_NAMES_FILE`, `PROSE_REPORT_DIR` and `DEV_DATABASE_URL` from `.env` (the URL passes the
+local guard). For each document in `rules/documents.json`: read (`read_source`: the owner's joined-words list, and
+note markers where the rule has notes), chunk under the token limit counted with the
 BGE-M3 tokenizer at its pinned revision (downloaded on first use), on the masked text where the rules say
 so; store — one transaction per document. Shows counts only: chunks per document, token counts, what
-changed. No text, no name; the download libraries' HTTP lines are silenced.
+changed. No text, no name; the download libraries' HTTP lines are silenced. Every hyphen decision of every
+document goes into one report per ingestion in `PROSE_REPORT_DIR` (A6).
 """
 
 import logging
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import pdfplumber
 import psycopg
 
 from landrelease_llm.database import read_env_file, require_dev_url
 from landrelease_llm.prose.chunking import chunk_document
+from landrelease_llm.prose.markers import load_marker_exceptions, read_source
 from landrelease_llm.prose.masking import load_names, mask, names_file
-from landrelease_llm.prose.reader import documents_dir, read_pdf
+from landrelease_llm.prose.reader import documents_dir, load_joined_words
+from landrelease_llm.prose.report import prose_report_dir, write_hyphen_report
 from landrelease_llm.prose.store import (
     chunk_rows,
     document_row,
@@ -49,22 +54,31 @@ def main() -> int:
     for noisy in QUIET_LOGGERS:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     env = read_env_file()
-    url, directory = require_dev_url(env), documents_dir(env)
+    url, directory, reports = require_dev_url(env), documents_dir(env), prose_report_dir(env)
     tokenizer_name, revision, limit = load_ingest_settings()
+    joined_words, exceptions = load_joined_words(), load_marker_exceptions()
     count = token_counter(tokenizer_name, revision)
-    parser = f"pdfplumber {pdfplumber.__version__}"
+    parser, hyphenation = f"pdfplumber {pdfplumber.__version__}", {}
     with psycopg.connect(url, connect_timeout=5) as conn:
         for meta in load_document_rules():
-            document = read_pdf(directory / meta["file"])
+            document, issues = read_source(
+                directory / meta["file"], meta["chunking"], joined_words, exceptions.get(meta["file"], [])
+            )
+            for issue in issues:
+                logger.warning("%s: %s", meta["file"], issue)
+            hyphenation[meta["file"]] = document.hyphenation
             spans = mask(document.text, load_names(names_file(env)))[1] if meta["masking"] else []
             chunks = chunk_document(document, meta["chunking"], count, limit, spans)
             rows = chunk_rows(document, chunks, spans, meta["lang"], count)
             counts = store_document(conn, document_row(meta, document, spans, parser), rows)
             tokens = [row.token_count for row in rows]
             logger.info(
-                "%s: pages %d, chunks %d, tokens max %d, over %d tokens %d, masked occurrences %d; %s",
+                "%s: pages %d, note markers %d, hyphen decisions %d, chunks %d, tokens max %d, over %d tokens %d, "
+                "masked occurrences %d; %s",
                 meta["file"],
                 len(document.page_starts),
+                document.note_markers,
+                len(document.hyphenation),
                 len(rows),
                 max(tokens, default=0),
                 limit,
@@ -72,6 +86,8 @@ def main() -> int:
                 len(spans),
                 counts,
             )
+    path = write_hyphen_report(reports, hyphenation, datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
+    logger.info("hyphen report: %s", path)
     return 0
 
 
