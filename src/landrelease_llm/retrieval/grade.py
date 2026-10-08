@@ -18,6 +18,7 @@ import argparse
 import functools
 import json
 import logging
+import os
 import random
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -111,10 +112,17 @@ def blind_order(chunk_ids: Sequence[int], seed: int, query_id: int) -> list[int]
     return order
 
 
+def pages_label(view: ChunkView) -> str:
+    """`page 40` for one page, `pages 40–41` for a range (N3, owner, 2026-10-06)."""
+    if view.page_from is None:
+        return "pages unknown"
+    return f"page {view.page_from}" if view.page_from == view.page_to else f"pages {view.page_from}–{view.page_to}"
+
+
 def format_chunk(view: ChunkView, number: int, total: int) -> str:
     """One pool member as the owner sees it: no method, rank or score."""
     path = " > ".join(view.heading_path)
-    pages = f"pages {view.page_from}–{view.page_to}" if view.page_from is not None else "pages unknown"
+    pages = pages_label(view)
     return f"[{number}/{total}] {view.title}\n{path}\n{pages}\n\n{view.content}\n"
 
 
@@ -216,6 +224,7 @@ def _show(text: str) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")  # F3: before anything imports transformers or huggingface_hub
     parser = argparse.ArgumentParser(description="Grade the retrieval pool of a question set (owner only).")
     parser.add_argument("--query-set", required=True)
     parser.add_argument("--author", required=True)

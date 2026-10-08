@@ -20,6 +20,12 @@ from sqlalchemy import create_engine, pool, text
 from landrelease_llm.database import alembic_url, read_env_file
 
 logger = logging.getLogger("alembic.env")
+# F2: `alembic.ini` has no logging sections, so without a handler Alembic's INFO lines ("Running upgrade …") are never
+# shown. As Alembic's own default configuration: one handler, the root at WARNING, `alembic` at INFO. A handler already
+# configured (a test run, a caller) is left as it is.
+if not logging.root.handlers:
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)-5.5s [%(name)s] %(message)s")
+    logging.getLogger("alembic").setLevel(logging.INFO)
 
 VERSION_TABLE_SCHEMA = "rag"
 

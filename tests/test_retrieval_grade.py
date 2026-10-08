@@ -111,6 +111,14 @@ def test_a_chunk_is_shown_with_document_headings_pages_and_text_but_no_method_ra
         assert hidden not in text.lower()
 
 
+def test_a_chunk_on_one_page_shows_page_not_a_range() -> None:
+    """N3 (owner, 2026-10-06): `pages 40–40` read as a range."""
+    text = format_chunk(ChunkView(7, "A synthetic report", ("NORTH FIELD",), 40, 40, "Findings."), number=1, total=1)
+
+    assert "\npage 40\n" in text and "pages" not in text
+    assert "\npages 4–5\n" in format_chunk(VIEW, number=1, total=1)
+
+
 def _scripted(*answers: str) -> Iterator[str]:
     return iter(answers)
 

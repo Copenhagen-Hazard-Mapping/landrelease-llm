@@ -6,15 +6,16 @@
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.prose.ingest)
 
 Reads `DOCUMENTS_DIR`, `MASK_NAMES_FILE`, `PROSE_REPORT_DIR` and `DEV_DATABASE_URL` from `.env` (the URL passes the
-local guard). For each document in `rules/documents.json`: read (`read_source`: the owner's joined-words list, and
-note markers where the rule has notes), chunk under the token limit counted with the
-BGE-M3 tokenizer at its pinned revision (downloaded on first use), on the masked text where the rules say
-so; store — one transaction per document. Shows counts only: chunks per document, token counts, what
-changed. No text, no name; the download libraries' HTTP lines are silenced. Every hyphen decision of every
-document goes into one report per ingestion in `PROSE_REPORT_DIR` (A6).
+local guard). For each document in `rules/documents.json`: read (`read_source`: the owner's joined-words list, and note
+markers where the rule has notes), chunk under the token limit counted with the BGE-M3 tokenizer at its pinned revision
+(from the local cache: `HF_HUB_OFFLINE=1`, F3), on the masked text where the rules say so; store — one transaction per
+document. Shows counts only: chunks per document, token counts, what changed. No text, no name; the download libraries'
+HTTP lines are silenced. Every hyphen decision of every document goes into one report per ingestion in
+`PROSE_REPORT_DIR` (A6).
 """
 
 import logging
+import os
 import sys
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -96,6 +97,7 @@ def main() -> int:
     """Every document is prepared before anything is written: a report whose sections or items break their
     numbering refuses the run, naming the missing numbers, with no database connection opened and no report
     written (owner, 2026-10-07)."""
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")  # F3: before anything imports transformers or huggingface_hub
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     for noisy in QUIET_LOGGERS:
         logging.getLogger(noisy).setLevel(logging.WARNING)

@@ -81,6 +81,13 @@ def test_a_ranked_row_shows_rank_score_document_headings_pages_and_the_first_200
     assert row.endswith("Findings: " + "x" * 190)
 
 
+def test_a_ranked_row_on_one_page_shows_page_not_a_range() -> None:
+    """N3 (owner, 2026-10-06)."""
+    view = ChunkView(7, "A synthetic report", ("NORTH FIELD",), 40, 40, "Findings.")
+
+    assert " | page 40 | " in format_row(1, Hit(7, 0.5), view)
+
+
 @pytest.fixture
 def graded(empty_database_url: str, alembic_config: Config) -> str:
     """Question 1 expects an answer: c1 graded 2, c4 graded 1, c3 graded 0; question 2 expects none."""

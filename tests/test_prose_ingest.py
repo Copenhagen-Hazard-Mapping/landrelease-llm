@@ -69,6 +69,7 @@ def _setup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, broken: str) -> None
     unreachable."""
     (tmp_path / "good.pdf").write_bytes(make_pdf([LINES]))
     (tmp_path / "broken.pdf").write_bytes(make_pdf([[line for line in LINES if line[0] != broken]]))
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)  # restored after the test: `main` sets it (F3)
     monkeypatch.setattr(ingest, "read_env_file", dict)
     monkeypatch.setattr(ingest, "require_dev_url", lambda env: "postgresql://unused")
     monkeypatch.setattr(ingest, "documents_dir", lambda env: tmp_path)

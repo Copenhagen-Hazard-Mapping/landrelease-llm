@@ -13,6 +13,7 @@ default: language codes are parameters, never constants.
 
 import argparse
 import logging
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -21,7 +22,7 @@ import psycopg
 
 from landrelease_llm.database import read_env_file, require_dev_url
 from landrelease_llm.retrieval.defaults import load_defaults
-from landrelease_llm.retrieval.grade import ChunkView, chunk_views
+from landrelease_llm.retrieval.grade import ChunkView, chunk_views, pages_label
 from landrelease_llm.retrieval.retrieve import retrieve
 from landrelease_llm.retrieval.search import Hit
 
@@ -30,7 +31,7 @@ SNIPPET = 200  # characters of the chunk shown
 
 def format_row(rank: int, hit: Hit, view: ChunkView) -> str:
     """One ranked chunk on one line."""
-    pages = f"pages {view.page_from}–{view.page_to}" if view.page_from is not None else "pages unknown"
+    pages = pages_label(view)
     snippet = " ".join(view.content.split())[:SNIPPET]
     return f"{rank}. {hit.score:.4f} | {view.title} | {' > '.join(view.heading_path)} | {pages} | {snippet}"
 
@@ -53,6 +54,7 @@ def ask(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")  # F3: before anything imports transformers or huggingface_hub
     defaults = load_defaults()
     parser = argparse.ArgumentParser(description="Try one question against the development database (owner only).")
     parser.add_argument("question")

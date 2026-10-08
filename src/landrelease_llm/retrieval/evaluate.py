@@ -17,6 +17,7 @@ or not at all. No parameter is tuned.
 import argparse
 import datetime as dt
 import logging
+import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -180,6 +181,7 @@ def _show(text: str) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")  # F3: before anything imports transformers or huggingface_hub
     parser = argparse.ArgumentParser(description="Evaluate BM25, dense and RRF on a graded question set (owner only).")
     parser.add_argument("--query-set", required=True)
     parser.add_argument(

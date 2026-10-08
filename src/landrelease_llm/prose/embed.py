@@ -5,10 +5,15 @@
 
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.prose.embed)
 
-Reads `DEV_DATABASE_URL` from `.env` (the URL passes the local guard). Loads the embedding model at its pinned
-revision from `rules/documents.json` (downloaded on first use; the device is sentence-transformers' own choice) and
-embeds context plus content of every chunk without an embedding for the model, normalised. Shows counts and the
-time only; no text.
+Reads `DEV_DATABASE_URL` from `.env` (the URL passes the local guard). Loads the embedding model at its pinned revision
+from `rules/documents.json` (from the local cache: `HF_HUB_OFFLINE=1`, F3; the device is sentence-transformers' own
+choice) and embeds context plus content of every chunk without an embedding for the model, normalised. Shows counts and
+the time only; no text.
+
+The model and its tokenizer are pinned to one revision in `rules/documents.json`. Every command that loads them —
+ingestion, embedding, `ask`, grading, evaluation — runs offline (`HF_HUB_OFFLINE=1` unless set otherwise, F3), from the
+local Hugging Face cache. On a new machine, fetch the pinned revision once: run the ingestion (the tokenizer) and the
+embedding (the model) each once with `HF_HUB_OFFLINE=0` in front of the command; after that every command runs offline.
 """
 
 import logging
@@ -48,6 +53,7 @@ def load_query_encoder() -> Callable[[str], list[float]]:
 
 
 def main() -> int:
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")  # F3: before anything imports transformers or huggingface_hub
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     for noisy in (*QUIET_LOGGERS, "sentence_transformers"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

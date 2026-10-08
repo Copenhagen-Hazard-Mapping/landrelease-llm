@@ -1,0 +1,134 @@
+# Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+"""F3 (owner, 2026-10-06/08): every command that loads the model or its tokenizer sets `HF_HUB_OFFLINE=1` at its
+entry point, before anything imports `transformers` or `huggingface_hub`, so no command contacts the Hugging Face Hub.
+
+Each command is run up to its loader, which is replaced by a stand-in recording the variable at the moment of loading
+and then stopping the command. Since `huggingface_hub` reads the variable when it is first imported, a guard imports
+each command module in a fresh interpreter and finds none of the three libraries loaded. No model, no database.
+"""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from landrelease_llm.prose import embed, ingest
+from landrelease_llm.retrieval import ask, evaluate, grade
+
+SEEN: list[str | None] = []
+
+
+class Loaded(Exception):
+    """Raised by a stand-in loader: the command got as far as loading the model."""
+
+
+def _loader(*_args: object) -> None:
+    SEEN.append(os.environ.get("HF_HUB_OFFLINE"))
+    raise Loaded
+
+
+def _no_env(monkeypatch: pytest.MonkeyPatch, *modules: object) -> None:
+    for module in modules:
+        monkeypatch.setattr(module, "read_env_file", dict)
+        monkeypatch.setattr(module, "require_dev_url", lambda env: "postgresql://unused")
+
+
+@pytest.fixture(autouse=True)
+def _offline_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    SEEN.clear()
+
+
+def test_the_ingestion_sets_the_hub_offline_before_it_loads_the_tokenizer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _no_env(monkeypatch, ingest)
+    monkeypatch.setattr(ingest, "prose_report_dir", lambda env: tmp_path)
+    monkeypatch.setattr(ingest, "token_counter", _loader)
+
+    with pytest.raises(Loaded):
+        ingest.main()
+
+    assert SEEN == ["1"]
+
+
+def test_the_embedding_sets_the_hub_offline_before_it_loads_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    _no_env(monkeypatch, embed)
+    monkeypatch.setattr(embed, "load_model", _loader)
+
+    with pytest.raises(Loaded):
+        embed.main()
+
+    assert SEEN == ["1"]
+
+
+def test_the_single_question_command_sets_the_hub_offline_before_it_loads_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _no_env(monkeypatch, ask)
+    monkeypatch.setattr(embed, "load_query_encoder", _loader)
+
+    with pytest.raises(Loaded):
+        ask.main(["Who is a victim?", "--lang", "en"])
+
+    assert SEEN == ["1"]
+
+
+def test_the_evaluation_sets_the_hub_offline_before_it_loads_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    _no_env(monkeypatch, evaluate)
+    monkeypatch.setattr(embed, "load_query_encoder", _loader)
+
+    with pytest.raises(Loaded):
+        evaluate.main(["--query-set", "s", "--code-revision", "abc1234"])
+
+    assert SEEN == ["1"]
+
+
+def test_the_grading_sets_the_hub_offline_before_it_loads_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    _no_env(monkeypatch, grade)
+    monkeypatch.setattr(grade, "questions_file", lambda env: Path("unused"))
+    monkeypatch.setattr(grade, "load_questions", lambda path: [])
+    monkeypatch.setattr(embed, "load_query_encoder", _loader)
+
+    with pytest.raises(Loaded):
+        grade.main(["--query-set", "s", "--author", "owner"])
+
+    assert SEEN == ["1"]
+
+
+def test_an_explicit_zero_is_kept_so_the_pinned_revision_can_be_fetched_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Owner, 2026-10-08: `HF_HUB_OFFLINE=0` allows the one download of the pinned revision on a new machine."""
+    _no_env(monkeypatch, ask)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "0")
+    monkeypatch.setattr(embed, "load_query_encoder", _loader)
+
+    with pytest.raises(Loaded):
+        ask.main(["Who is a victim?", "--lang", "en"])
+
+    assert SEEN == ["0"]
+
+
+HUB_LIBRARIES = ("huggingface_hub", "transformers", "sentence_transformers")
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "landrelease_llm.prose.ingest",
+        "landrelease_llm.prose.embed",
+        "landrelease_llm.retrieval.ask",
+        "landrelease_llm.retrieval.evaluate",
+        "landrelease_llm.retrieval.grade",
+    ],
+)
+def test_importing_a_command_loads_no_hub_library_before_its_main_runs(module: str) -> None:
+    """A guard: were one of them imported with the module, the variable set in `main` would come too late."""
+    code = f"import sys, {module}; print(','.join(m for m in {HUB_LIBRARIES!r} if m in sys.modules))"
+
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120)
+
+    assert result.stdout.strip() == ""
