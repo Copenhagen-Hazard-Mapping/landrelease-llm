@@ -192,9 +192,55 @@ def _store_chunks(conn: psycopg.Connection, document_id: int, rows: Sequence[Chu
     return inserted, updated, len(gone)
 
 
+class GradedChunkError(ValueError):
+    """A store that would change or delete a chunk with grades: refused before anything is written (F10, owner,
+    2026-10-08)."""
+
+
+# What a grade was given for: content, context, heading path, pages — positions in a stored tuple (content, context,
+# heading path, page from, page to).
+_GRADED_FIELDS = (("content", (0,)), ("context", (1,)), ("heading path", (2,)), ("pages", (3, 4)))
+GRADED = """
+SELECT c.seq, c.content, c.context, c.heading_path, c.page_from, c.page_to, count(*)
+FROM rag.chunk c JOIN rag.document d ON d.id = c.document_id JOIN rag.eval_judgment j ON j.chunk_id = c.id
+WHERE d.sha256 = %s GROUP BY c.id
+"""
+
+
+def graded_changes(
+    source_uri: str, stored: Mapping[int, tuple], grades: Mapping[int, int], rows: Sequence[ChunkRow]
+) -> list[str]:
+    """One line per graded chunk (`grades`: seq → number of grades) that `rows` would change or delete: document,
+    seq, number of grades, and which of content, context, heading path and pages would change. Chunks are matched by
+    `seq`, so any earlier change in a document shifts content onto graded rows (F10)."""
+    new = {row.seq: (row.content, row.context, list(row.heading_path), row.page_from, row.page_to) for row in rows}
+    found = []
+    for seq, count in sorted(grades.items()):
+        head = f"{source_uri}: chunk seq {seq} has {count} grade{'' if count == 1 else 's'}; "
+        if seq not in new:
+            found.append(head + "it would be deleted")
+            continue
+        old = (*stored[seq][:2], list(stored[seq][2]), *stored[seq][3:])
+        fields = [name for name, at in _GRADED_FIELDS if [old[i] for i in at] != [new[seq][i] for i in at]]
+        if fields:
+            found.append(head + f"its {', '.join(fields)} would change")
+    return found
+
+
+def graded_conflicts(conn: psycopg.Connection, document: Mapping[str, Any], rows: Sequence[ChunkRow]) -> list[str]:
+    """`graded_changes` for a document as stored now (found by its SHA-256); none for a new document."""
+    found = conn.execute(GRADED, [document["sha256"]]).fetchall()
+    stored = {r[0]: tuple(r[1:6]) for r in found}
+    return graded_changes(document["source_uri"], stored, {r[0]: r[6] for r in found}, rows)
+
+
 def store_document(conn: psycopg.Connection, document: Mapping[str, Any], chunks: Sequence[ChunkRow]) -> dict[str, int]:
-    """Write the document and its chunks in one transaction; return what changed."""
+    """Write the document and its chunks in one transaction; return what changed. A store that would change or
+    delete a graded chunk is refused before anything is written (`GradedChunkError`, F10)."""
     with conn.transaction():
+        conflicts = graded_conflicts(conn, document, chunks)
+        if conflicts:
+            raise GradedChunkError("; ".join(conflicts))
         document_id, doc_inserted, doc_updated = _store_row(conn, document)
         inserted, updated, deleted = _store_chunks(conn, document_id, chunks)
     return {

@@ -34,6 +34,7 @@ from landrelease_llm.prose.store import (
     ChunkRow,
     chunk_rows,
     document_row,
+    graded_conflicts,
     load_document_rules,
     load_ingest_settings,
     store_document,
@@ -96,7 +97,8 @@ def _log_counts(item: _Prepared, counts: Mapping[str, int], limit: int) -> None:
 def main() -> int:
     """Every document is prepared before anything is written: a report whose sections or items break their
     numbering refuses the run, naming the missing numbers, with no database connection opened and no report
-    written (owner, 2026-10-07)."""
+    written (owner, 2026-10-07). Then every document is checked against the grades: a graded chunk that would change
+    or be deleted refuses the run before any document is written, naming document, seq and grades (F10)."""
     os.environ.setdefault("HF_HUB_OFFLINE", "1")  # F3: before anything imports transformers or huggingface_hub
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     for noisy in QUIET_LOGGERS:
@@ -113,10 +115,17 @@ def main() -> int:
             logger.error("%s: refused, nothing written: %s", meta["file"], error)
             return 1
     parser = f"pdfplumber {pdfplumber.__version__}"
+    documents = [document_row(item.meta, item.document, item.spans, parser) for item in prepared]
     with psycopg.connect(url, connect_timeout=5) as conn:
-        for item in prepared:
-            counts = store_document(conn, document_row(item.meta, item.document, item.spans, parser), item.rows)
-            _log_counts(item, counts, limit)
+        conflicts = [
+            c for item, row in zip(prepared, documents, strict=True) for c in graded_conflicts(conn, row, item.rows)
+        ]
+        for conflict in conflicts:
+            logger.error("refused, nothing written: %s", conflict)
+        if conflicts:
+            return 1
+        for item, row in zip(prepared, documents, strict=True):
+            _log_counts(item, store_document(conn, row, item.rows), limit)
     hyphenation = {item.meta["file"]: item.document.hyphenation for item in prepared}
     path = write_hyphen_report(reports, hyphenation, datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
     logger.info("hyphen report: %s", path)
