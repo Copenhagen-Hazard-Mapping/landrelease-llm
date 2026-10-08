@@ -9,13 +9,18 @@ Three kinds of structure, chosen by the document's rule (owner, 2026-09-29/30):
   next run or letter heading (`[ W ]`, a marker in no unit); an abbreviation line in the run stays in
   the term's text, not in its headword. Then Annex A, numbered, `heading_path` starting with its heading;
   then the amendment record as one unit, cut at its amendment numbers in sequence.
-- `report` (REMOVED): chapters and governorate sections as headings; a minefield entry from its name — the line
-  before its marker (`Ref:`), with the bold lines at that size above it when the name wraps (owner,
-  2026-10-06), never a chapter or section heading — to the next entry or heading. An entry's chunks carry
-  its header in `context` (name, section, the `Area` line) and its name last in `heading_path`, so P5 can
-  reassemble it. The
-  notes follow the last chapter: one unit per note, a note starting only at the next expected number
-  (`note <n>` last in `heading_path`); missing numbers are logged, never guessed.
+- `report` (REMOVED): chapters found by numbering sequence — a bold line at the chapter size starting with the next
+  expected number, any characters after it, a title wrapped onto one bold line in capitals — and the numbered
+  items of one chapter the same way, under it (owner, 2026-10-07); a report whose chapters or items do not count
+  1 … the expected number is refused (`StructureError`), naming the missing number. Governorate sections as
+  headings; a minefield entry from its name — the line before its marker (`Ref:`), with the bold lines at that
+  size above it when the name wraps (owner, 2026-10-06), never a heading line — to the next entry or heading. An
+  entry's chunks carry its header in `context` (name, section, the `Area` line) and its name last in
+  `heading_path`, so P5 can reassemble it. The notes follow the last heading: one unit per note, a note starting
+  only at the next expected number (`note <n>` last in `heading_path`); missing numbers are logged, never guessed.
+
+A unit whose text is only its heading is no chunk of its own: its text goes to the start of the next unit when that
+unit lies under it and is no entry, and the next unit keeps its own heading path (owner, 2026-10-07).
 
 A unit over the limit is split — an entry at its field labels first — then at sentence boundaries, then
 at whitespace; the pieces are packed back together up to the limit. Every chunk is a span of the
@@ -29,7 +34,7 @@ Deliberately not here: linking note markers to notes (P3 does not), masking, sto
 import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import Any
 
@@ -257,15 +262,14 @@ def _glossary_units(document: ExtractedDocument, rule: Mapping[str, Any]) -> lis
     return units
 
 
-def _notes_start(texts: list[str], marks: list[tuple[int, str]], rule: Mapping[str, Any]) -> int | None:
-    """The line where the notes begin: the first line after the last chapter heading matching the
-    notes' first pattern."""
+def _notes_start(texts: list[str], after: int, rule: Mapping[str, Any]) -> int | None:
+    """The line where the notes begin: the first line from line `after` (past the last heading) matching the notes'
+    first pattern."""
     notes = rule.get("notes")
-    chapters = [i for i, kind in marks if kind == "chapter"]
-    if not notes or not chapters:
+    if not notes:
         return None
     pattern = re.compile(notes["first_pattern"])
-    return next((i for i in range(chapters[-1] + 1, len(texts)) if pattern.match(texts[i])), None)
+    return next((i for i in range(after, len(texts)) if pattern.match(texts[i])), None)
 
 
 def _note_units(document: ExtractedDocument, rule: Mapping[str, Any], first: int) -> list[_Unit]:
@@ -287,34 +291,112 @@ def _note_units(document: ExtractedDocument, rule: Mapping[str, Any], first: int
     ]
 
 
-def _name_start(lines: list[TextLine], texts: list[str], last: int, headings: re.Pattern[str]) -> int:
+class StructureError(ValueError):
+    """A report whose sections or items do not count 1, 2, 3 … up to the expected number: refused before anything
+    is stored, so no later section is left merged into an earlier one (owner, 2026-10-07)."""
+
+
+Heading = tuple[int, int, str]  # first line, past-last line, title
+_NUMBERED = re.compile(r"^(\d{1,2})\.\s+\S")
+
+
+def _wraps(line: TextLine, text: str, size: float) -> bool:
+    """A1 (owner, 2026-10-07): the line after a heading continues its title when it is bold at the heading size, in
+    capitals (no lower-case letter) and not itself numbered."""
+    return line.bold and line.size == size and text.upper() == text and not re.match(r"^\d+\.\s", text)
+
+
+def _headings(
+    document: ExtractedDocument, span: tuple[int, int], size: float, kind: str, expected: int
+) -> list[Heading]:
+    """The `expected` headings among lines `span`, numbered 1, 2, 3 …: a bold line at `size` starting "<n>. ", its
+    title wrapped onto at most one more line. Only the next number starts one; a lower number (a list inside a
+    section that restarts at 1) is body text. The search ends with the `expected`-th heading, so the items after
+    the last chapter are no chapters. A higher number, or fewer than `expected`, refuses the document, naming the
+    numbers the sequence did not find — never guessed (owner, 2026-10-07)."""
+    lines, texts = document.lines, _line_texts(document)
+    found: list[Heading] = []
+    i, end = span
+    while i < end and len(found) < expected:
+        m = _NUMBERED.match(texts[i])
+        if not (m and lines[i].bold and lines[i].size == size) or int(m.group(1)) <= len(found):
+            i += 1
+            continue
+        if int(m.group(1)) > len(found) + 1:
+            missing = list(range(len(found) + 1, int(m.group(1))))
+            raise StructureError(f"{kind}: {len(found)} of {expected} found in sequence; missing {missing}")
+        past = i + 2 if i + 1 < end and _wraps(lines[i + 1], texts[i + 1], size) else i + 1
+        found.append((i, past, " ".join(texts[i:past])))
+        i = past
+    if len(found) < expected:
+        missing = list(range(len(found) + 1, expected + 1))
+        raise StructureError(f"{kind}: {len(found)} of {expected} found in sequence; missing {missing}")
+    return found
+
+
+def _refuse_surplus(
+    document: ExtractedDocument, found: list[Heading], size: float, kind: str, expected: int, taken: set[int]
+) -> None:
+    """After the last of the `expected` headings in `found`, a bold line at `size` numbered `expected` + 1 refuses
+    the document, like a missing number — stored as body text, it would pass the comparison with the reviewed list,
+    or end up silently inside the last item. A line in `taken` (an item's heading) is never one (owner,
+    2026-10-07)."""
+    lines, texts = document.lines, _line_texts(document)
+    surplus = re.compile(rf"^{expected + 1}\.\s+\S")
+    for i in range(found[-1][1], len(lines)):
+        if i not in taken and lines[i].bold and lines[i].size == size and surplus.match(texts[i]):
+            raise StructureError(f"{kind}: {expected + 1} found, {expected} expected")
+
+
+def _report_headings(document: ExtractedDocument, rule: Mapping[str, Any]) -> tuple[list[Heading], list[Heading]]:
+    """The report's chapters, and the items of the chapter `items_under` — the same rule again, from 1, from that
+    chapter's heading to the end (owner, 2026-10-07); a surplus chapter or item refuses the document."""
+    size, count = rule["chapter_size"], len(document.lines)
+    chapters = _headings(document, (0, count), size, "chapters", rule["chapters"])
+    items: list[Heading] = []
+    if "items_under" in rule:
+        after = chapters[rule["items_under"] - 1][1]
+        items = _headings(document, (after, count), size, "items", rule["items"])
+        _refuse_surplus(document, items, size, "items", rule["items"], set())
+    _refuse_surplus(document, chapters, size, "chapters", rule["chapters"], {first for first, _, _ in items})
+    return chapters, items
+
+
+def _name_start(lines: list[TextLine], last: int, stops: set[int]) -> int:
     """The first line of an entry name ending at line `last`: a bold name extends upwards over the bold lines at
-    its size, never over a chapter or section heading."""
+    its size, never over a heading line (`stops`)."""
     first = last
     while (
         first > 0
         and lines[first].bold
         and lines[first - 1].bold
         and lines[first - 1].size == lines[last].size
-        and not headings.match(texts[first - 1])
+        and first - 1 not in stops
     ):
         first -= 1
     return first
 
 
-def _report_marks(document: ExtractedDocument, rule: Mapping[str, Any], end: int) -> list[tuple[int, str]]:
-    """(line index, kind) for every chapter, section and entry start among lines 0..`end`, in order."""
-    texts = _line_texts(document)
-    chapter, section = re.compile(rule["chapter_pattern"]), re.compile(rule["section_pattern"])
-    headings = re.compile(f"{rule['chapter_pattern']}|{rule['section_pattern']}")
+Mark = tuple[int, str, str]  # line index, kind, title
+
+
+def _report_marks(
+    document: ExtractedDocument, rule: Mapping[str, Any], headings: tuple[list[Heading], list[Heading]], end: int
+) -> list[Mark]:
+    """(line index, kind, title) for every chapter, item, section and entry start among lines 0..`end`, in order."""
+    texts, section = _line_texts(document), re.compile(rule["section_pattern"])
+    starts = {first: (kind, title) for kind, found in zip(("chapter", "item"), headings) for first, _, title in found}
+    inside = {i for found in headings for first, past, _ in found for i in range(first + 1, past)}
+    sections = {i for i in range(end) if section.match(texts[i])}
+    stops = set(starts) | inside | sections
     marks = []
-    for i in range(end):
+    for i in (i for i in range(end) if i not in inside):
         if i + 1 < end and texts[i + 1].startswith(rule["entry_marker"]):
-            marks.append((_name_start(document.lines, texts, i, headings), "entry"))
-        elif chapter.match(texts[i]):
-            marks.append((i, "chapter"))
-        elif section.match(texts[i]):
-            marks.append((i, "section"))
+            marks.append((_name_start(document.lines, i, stops), "entry", ""))
+        elif i in starts:
+            marks.append((i, *starts[i]))
+        elif i in sections:
+            marks.append((i, "section", texts[i]))
     return marks
 
 
@@ -337,21 +419,30 @@ def _entry(
     return _Unit(lines[0].start, _offset(document, span[1]), (*path, name), "\n".join(header), cuts)
 
 
+def _report_notes(document: ExtractedDocument, rule: Mapping[str, Any]) -> tuple[Any, int | None]:
+    """The report's headings, and the line where its notes begin — after the last heading of either kind."""
+    headings = _report_headings(document, rule)
+    last = max((past for found in headings for _, past, _ in found), default=0)
+    return headings, _notes_start(_line_texts(document), last, rule)
+
+
 def _report_units(document: ExtractedDocument, rule: Mapping[str, Any]) -> list[_Unit]:
-    """Front matter, chapters, sections and entries up to the notes; then one unit per note."""
-    lines, texts = document.lines, _line_texts(document)
-    notes = _notes_start(texts, _report_marks(document, rule, len(lines)), rule)
+    """Front matter, chapters, items, sections and entries up to the notes; then one unit per note."""
+    lines = document.lines
+    headings, notes = _report_notes(document, rule)
     end = notes if notes is not None else len(lines)
-    marks = _report_marks(document, rule, end)
+    marks = _report_marks(document, rule, headings, end)
     units = [_Unit(0, _offset(document, marks[0][0] if marks else end), (rule["front_matter"],))]
-    chapter = section = None
-    for n, (index, kind) in enumerate(marks):
+    chapter = section = item = None
+    for n, (index, kind, title) in enumerate(marks):
         following = marks[n + 1][0] if n + 1 < len(marks) else end
         if kind == "chapter":
-            chapter, section = texts[index], None
+            chapter, section, item = title, None, None
+        elif kind == "item":
+            item = title
         elif kind == "section":
-            section = texts[index]
-        path = tuple(p for p in (chapter, section) if p)
+            section = title
+        path = tuple(p for p in (chapter, item, section) if p)
         if kind == "entry":
             units.append(_entry(document, (index, following), path, section, rule))
         else:
@@ -360,13 +451,50 @@ def _report_units(document: ExtractedDocument, rule: Mapping[str, Any]) -> list[
 
 
 def notes_offset(document: ExtractedDocument, rule: Mapping[str, Any]) -> int | None:
-    """Where a report's notes begin, as a text offset; None without notes."""
-    texts = _line_texts(document)
-    first = _notes_start(texts, _report_marks(document, rule, len(texts)), rule)
+    """Where a report's notes begin, as a text offset; None without notes. A report whose numbering is broken is
+    refused here too (`StructureError`), since the reading step asks this first."""
+    first = _report_notes(document, rule)[1]
     return None if first is None else document.lines[first].start
 
 
 _UNITS = {"numbered": _numbered_units, "glossary": _glossary_units, "report": _report_units}
+
+
+def _heading_only(text: str, unit: _Unit) -> bool:
+    """Whether the unit's text is its heading and nothing else (whitespace aside)."""
+    return " ".join(text[unit.start : unit.end].split()) == " ".join(unit.heading_path[-1].split())
+
+
+def _joins_next(text: str, unit: _Unit, following: _Unit | None) -> bool:
+    """A heading-only unit joins the next unit when that unit lies under it (its first child) and is no entry — an
+    entry starts at its name, and its section travels in its context (owner, 2026-10-07)."""
+    depth = len(unit.heading_path)
+    return (
+        following is not None
+        and following.context is None
+        and len(following.heading_path) > depth
+        and following.heading_path[:depth] == unit.heading_path
+        and _heading_only(text, unit)
+    )
+
+
+def _without_heading_only(text: str, units: list[_Unit]) -> list[_Unit]:
+    """The units with every heading-only unit's text moved to the start of the next unit, which keeps its own
+    heading path; a heading-only unit with no child next, or before an entry, stays as it is (owner, 2026-10-07).
+    Each unit is judged on its own text, so a chain of headings (`5`, `5.2`) carries through to the first unit with
+    text of its own (`5.2.1`)."""
+    kept: list[_Unit] = []
+    start: int | None = None
+    for k, unit in enumerate(units):
+        joins = _joins_next(text, unit, units[k + 1] if k + 1 < len(units) else None)
+        if start is not None:
+            unit = replace(unit, start=start)
+        if joins:
+            start = unit.start
+            continue
+        kept.append(unit)
+        start = None
+    return kept
 
 
 def chunk_document(
@@ -387,7 +515,7 @@ def chunk_document(
         return count(masked_content(text, masking, start, end))
 
     chunks: list[Chunk] = []
-    for unit in _UNITS[rule["kind"]](document, rule):
+    for unit in _without_heading_only(text, _UNITS[rule["kind"]](document, rule)):
         for start, end in _split(text, unit, measure, limit):
             chunks.append(
                 Chunk(

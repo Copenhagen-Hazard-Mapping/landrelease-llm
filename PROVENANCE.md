@@ -49,3 +49,12 @@ it decides, and the source.
 - **Source:** the owner's review of the 359 headwords against the PDF, 2026-10-06, corrected for G1 (`Foreword` is front
   matter) and G2 (`victim`, `victim assistance`); fingerprint written 2026-10-07.
 
+### Reviewed REMOVED section headings
+
+- **File:** `src/landrelease_llm/prose/rules/reviewed_sections.json` — a fingerprint only: the count, the SHA-256 of
+  the list (one heading per line) and one SHA-256 per heading, each normalised (apostrophes, whitespace, note markers);
+  no report text.
+- **Decides:** what VP.5c of `scripts/check_prose_ingestion.py` compares the stored REMOVED section headings with, and
+  where VP.5b's chapter boundaries lie.
+- **Source:** the owner's list of the report's ten section headings and the five items of section 10, reviewed against
+  the PDF, 2026-10-07; fingerprint written 2026-10-07.

@@ -6,7 +6,13 @@ headwords are compared with the reviewed list without putting glossary text into
 
 import hashlib
 
-from landrelease_llm.prose.headwords import fingerprint, first_difference, load_reviewed_headwords
+from landrelease_llm.prose.headwords import (
+    fingerprint,
+    first_difference,
+    load_reviewed_headwords,
+    load_reviewed_sections,
+    normalise_heading,
+)
 
 HEADWORDS = ["anti-personnel mine", "area reduction", "victim", "victim assistance"]
 
@@ -37,4 +43,19 @@ def test_the_committed_fingerprint_holds_the_359_reviewed_headwords_as_hashes_on
     reviewed = load_reviewed_headwords()
 
     assert reviewed["count"] == 359 == len(reviewed["lines"])
+    assert all(len(h) == 64 and int(h, 16) >= 0 for h in [reviewed["sha256"], *reviewed["lines"]])
+
+
+def test_a_heading_is_compared_with_apostrophes_whitespace_and_note_markers_normalised() -> None:
+    """F9 (owner, 2026-10-07): the apostrophe form in a heading cannot be checked from text."""
+    assert normalise_heading("4. PLACE’S  MINE\nDISTRIBUTION ") == "4. PLACE'S MINE DISTRIBUTION"
+    assert normalise_heading("4. PLACE‘S MINE") == normalise_heading("4. PLACEʼS MINE") == "4. PLACE'S MINE"
+    assert normalise_heading("KANDI [38] MINEFIELD") == "KANDI MINEFIELD"
+    assert normalise_heading("3. THE PMN54 MINE") == "3. THE PMN54 MINE"
+
+
+def test_the_committed_section_fingerprint_holds_ten_sections_and_five_items_as_hashes_only() -> None:
+    reviewed = load_reviewed_sections()
+
+    assert reviewed["count"] == 15 == len(reviewed["lines"])
     assert all(len(h) == 64 and int(h, 16) >= 0 for h in [reviewed["sha256"], *reviewed["lines"]])

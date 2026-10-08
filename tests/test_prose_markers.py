@@ -13,7 +13,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from pdf_fixture import make_pdf
-from test_prose_chunking import REPORT, _doc
+from test_prose_chunking import REPORT, _before, _doc
 
 from landrelease_llm.prose.chunking import chunk_document
 from landrelease_llm.prose.embedding import embed_missing
@@ -21,14 +21,14 @@ from landrelease_llm.prose.markers import load_marker_exceptions, mark_notes, re
 from landrelease_llm.prose.masking import mask
 from landrelease_llm.prose.store import chunk_rows, document_row
 
-NOTES = {**REPORT, "notes": {"first_pattern": r"^1\s+\S", "expected": 6}}
+NOTES = {**REPORT, "chapters": 2, "notes": {"first_pattern": r"^1\s+\S", "expected": 6}}
 BODY = [
-    ("REMOVED",),
+    ("1. SAMPLE MINEFIELDS", True, 12),
     ("KANDI1 MINEFIELD: Guns Removed",),
     ("Ref: 1",),
     ("Findings: the Kon2 minefield had dense concentrations.3 Some VS-50 mines and X1 markers.",),
     ("Report: of 1,652 patients, who 4 recommenced, PMN5 and 39776 involved; Karim7 left.",),
-    ("REMOVED",),
+    ("2. RECOMMENDATIONS", True, 12),
     ("1 First note.",),
     ("2 Second.",),
     ("3 Third.",),
@@ -150,7 +150,13 @@ def test_in_a_notes_document_the_bm25_text_context_and_heading_path_lose_the_mar
 
 def test_a_document_without_notes_keeps_its_bracketed_numbers_everywhere() -> None:
     """The IMAS 07.11 case: 11 bracketed numbers that are not markers."""
-    document = _doc(("REMOVED",), ("NORTH FIELD: Mines",), ("Ref: 1",), ("Findings: as in [3] and [4].",))
+    document = _doc(
+        *_before(3),
+        ("REMOVED", True, 12),
+        ("NORTH FIELD: Mines",),
+        ("Ref: 1",),
+        ("Findings: as in [3] and [4].",),
+    )
     rows = chunk_rows(document, chunk_document(document, REPORT, words, 400), [], "en", words)
 
     entry = next(row for row in rows if "Ref: 1" in row.content)
@@ -170,7 +176,7 @@ _META = {
 
 
 def test_reading_marks_notes_only_for_a_rule_with_notes(tmp_path: Path) -> None:
-    lines = [(text, False, 10) for (text,) in BODY]
+    lines = [(*line, False, 10)[:3] for line in BODY]
     path = tmp_path / "doc.pdf"
     path.write_bytes(make_pdf([lines]))
 

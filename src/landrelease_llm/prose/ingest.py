@@ -16,19 +16,21 @@ document goes into one report per ingestion in `PROSE_REPORT_DIR` (A6).
 
 import logging
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from typing import Any, NamedTuple
 
 import pdfplumber
 import psycopg
 
 from landrelease_llm.database import read_env_file, require_dev_url
-from landrelease_llm.prose.chunking import chunk_document
+from landrelease_llm.prose.chunking import StructureError, chunk_document
 from landrelease_llm.prose.markers import load_marker_exceptions, read_source
-from landrelease_llm.prose.masking import load_names, mask, names_file
-from landrelease_llm.prose.reader import documents_dir, load_joined_words
+from landrelease_llm.prose.masking import Span, load_names, mask, names_file
+from landrelease_llm.prose.reader import ExtractedDocument, documents_dir, load_joined_words
 from landrelease_llm.prose.report import prose_report_dir, write_hyphen_report
 from landrelease_llm.prose.store import (
+    ChunkRow,
     chunk_rows,
     document_row,
     load_document_rules,
@@ -49,43 +51,71 @@ def token_counter(tokenizer_name: str, revision: str) -> Callable[[str], int]:
     return lambda text: len(tokenizer(text, add_special_tokens=False)["input_ids"])
 
 
+class _Prepared(NamedTuple):
+    meta: Mapping[str, Any]
+    document: ExtractedDocument
+    spans: list[Span]
+    rows: list[ChunkRow]
+
+
+def _prepare(meta: Mapping[str, Any], env: Mapping[str, str], count: Callable[[str], int], limit: int) -> _Prepared:
+    """One document read, masked and chunked as it will be stored; `StructureError` for a report whose numbering
+    is broken."""
+    document, issues = read_source(
+        documents_dir(env) / meta["file"],
+        meta["chunking"],
+        load_joined_words(),
+        load_marker_exceptions().get(meta["file"], []),
+    )
+    for issue in issues:
+        logger.warning("%s: %s", meta["file"], issue)
+    spans = mask(document.text, load_names(names_file(env)))[1] if meta["masking"] else []
+    chunks = chunk_document(document, meta["chunking"], count, limit, spans)
+    return _Prepared(meta, document, spans, chunk_rows(document, chunks, spans, meta["lang"], count))
+
+
+def _log_counts(item: _Prepared, counts: Mapping[str, int], limit: int) -> None:
+    tokens = [row.token_count for row in item.rows]
+    logger.info(
+        "%s: pages %d, note markers %d, hyphen decisions %d, chunks %d, tokens max %d, over %d tokens %d, "
+        "masked occurrences %d; %s",
+        item.meta["file"],
+        len(item.document.page_starts),
+        item.document.note_markers,
+        len(item.document.hyphenation),
+        len(item.rows),
+        max(tokens, default=0),
+        limit,
+        sum(t > limit for t in tokens),
+        len(item.spans),
+        counts,
+    )
+
+
 def main() -> int:
+    """Every document is prepared before anything is written: a report whose sections or items break their
+    numbering refuses the run, naming the missing numbers, with no database connection opened and no report
+    written (owner, 2026-10-07)."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     for noisy in QUIET_LOGGERS:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     env = read_env_file()
-    url, directory, reports = require_dev_url(env), documents_dir(env), prose_report_dir(env)
+    url, reports = require_dev_url(env), prose_report_dir(env)
     tokenizer_name, revision, limit = load_ingest_settings()
-    joined_words, exceptions = load_joined_words(), load_marker_exceptions()
     count = token_counter(tokenizer_name, revision)
-    parser, hyphenation = f"pdfplumber {pdfplumber.__version__}", {}
+    prepared = []
+    for meta in load_document_rules():
+        try:
+            prepared.append(_prepare(meta, env, count, limit))
+        except StructureError as error:
+            logger.error("%s: refused, nothing written: %s", meta["file"], error)
+            return 1
+    parser = f"pdfplumber {pdfplumber.__version__}"
     with psycopg.connect(url, connect_timeout=5) as conn:
-        for meta in load_document_rules():
-            document, issues = read_source(
-                directory / meta["file"], meta["chunking"], joined_words, exceptions.get(meta["file"], [])
-            )
-            for issue in issues:
-                logger.warning("%s: %s", meta["file"], issue)
-            hyphenation[meta["file"]] = document.hyphenation
-            spans = mask(document.text, load_names(names_file(env)))[1] if meta["masking"] else []
-            chunks = chunk_document(document, meta["chunking"], count, limit, spans)
-            rows = chunk_rows(document, chunks, spans, meta["lang"], count)
-            counts = store_document(conn, document_row(meta, document, spans, parser), rows)
-            tokens = [row.token_count for row in rows]
-            logger.info(
-                "%s: pages %d, note markers %d, hyphen decisions %d, chunks %d, tokens max %d, over %d tokens %d, "
-                "masked occurrences %d; %s",
-                meta["file"],
-                len(document.page_starts),
-                document.note_markers,
-                len(document.hyphenation),
-                len(rows),
-                max(tokens, default=0),
-                limit,
-                sum(t > limit for t in tokens),
-                len(spans),
-                counts,
-            )
+        for item in prepared:
+            counts = store_document(conn, document_row(item.meta, item.document, item.spans, parser), item.rows)
+            _log_counts(item, counts, limit)
+    hyphenation = {item.meta["file"]: item.document.hyphenation for item in prepared}
     path = write_hyphen_report(reports, hyphenation, datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
     logger.info("hyphen report: %s", path)
     return 0

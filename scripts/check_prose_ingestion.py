@@ -1,13 +1,13 @@
 # Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
 # SPDX-License-Identifier: Apache-2.0
 
-"""The P3 checks VP.2, VP.5, VP.5b, VP.6 and A4 on the development database — read-only, run by the owner.
+"""The P3 checks VP.2, VP.5, VP.5b, VP.5c, VP.6 and A4 on the development database — read-only, run by the owner.
 
     (cd landrelease-llm && .venv/bin/python scripts/check_prose_ingestion.py)
 
 Reads `DEV_DATABASE_URL` (guarded: loopback, port 5433), `DOCUMENTS_DIR` and `MASK_NAMES_FILE` from `.env`;
 the database in a read-only transaction that is rolled back. Prints counts only — never chunk text, a
-heading or a name. Exit 0 only when all five hold (VP.5 and VP.5b as amended by the owner, 2026-10-01, and
+heading or a name. Exit 0 only when all six hold (VP.5 and VP.5b as amended by the owner, 2026-10-01, and
 reopened in the P3 follow-up, 2026-10-06). Each document is read as the ingestion reads it (`read_source`).
 
 - VP.2: each document of `rules/documents.json` is read again; its SHA-256 must find its row; the masking
@@ -26,11 +26,17 @@ reopened in the P3 follow-up, 2026-10-06). Each document is read as the ingestio
   carries the entry's name last in `heading_path` and its header in `context`; taken in `seq` order the chunks
   start at the entry's start, leave only whitespace between them, never overlap, and end where only whitespace
   precedes the next structural unit. Where later chunks start — field label, sentence, word — is reported, as
-  information.
+  information. The chapter boundaries come from the owner's reviewed list, not from the chunker's rule (F9, owner,
+  2026-10-07): each reviewed heading is found in the source by its hash (one line, or a line joined with the next),
+  all fifteen exactly once and in order; no entry may run past the next reviewed heading.
+- VP.5c (F9): the stored REMOVED section headings — each chapter, first in a heading path, and each item, second when
+  numbered, in order of first appearance, normalised — equal the owner's reviewed list: their fingerprint is compared
+  with `rules/reviewed_sections.json`, and a mismatch names the first differing position.
 - VP.6: documents without `data_terms`.
 - A4: no reviewed name variant occurs, as a substring, in any chunk's content, context or heading path.
 """
 
+import hashlib
 import re
 import sys
 from bisect import bisect_right
@@ -44,13 +50,19 @@ from typing import Any, NamedTuple
 import psycopg
 
 from landrelease_llm.database import read_env_file, require_dev_url
-from landrelease_llm.prose.headwords import first_difference, load_reviewed_headwords
+from landrelease_llm.prose.headwords import (
+    first_difference,
+    load_reviewed_headwords,
+    load_reviewed_sections,
+    normalise_heading,
+)
 from landrelease_llm.prose.markers import load_marker_exceptions, read_source, without_markers
 from landrelease_llm.prose.masking import Span, load_names, mask, masked_content, names_file
 from landrelease_llm.prose.reader import ExtractedDocument, documents_dir, load_joined_words
 from landrelease_llm.prose.store import load_document_rules
 
 NAME = re.compile(r"^[A-Z0-9][A-Z0-9 '’/\-.]*[A-Z0-9]:\s")  # PLACE[ MINEFIELD(S)]: Title
+ITEM = re.compile(r"^\d+\.\s")  # a numbered title second in a stored heading path: an item (F9)
 SENTENCE_IN_HEADWORD = re.compile(r"\.(\s|$)")
 EXPECTED_ENTRIES = 15  # owner's amendment, 2026-10-01
 SENTENCE_END = (".", "!", "?", '"', "”", ")")
@@ -166,13 +178,41 @@ def check_terms(stored: Stored) -> bool:
     return differs is None and across == 0 and mixed == 0 and sentence == 0 and bare == 0
 
 
-def _structural(document: ExtractedDocument, rule: Mapping[str, Any], starts: list[int]) -> set[int]:
-    """Offsets where a unit may begin after an entry: entries, chapters, sections, notes."""
-    patterns = [rule["chapter_pattern"], rule["section_pattern"], rule.get("notes", {}).get("first_pattern", "(?!)")]
+def _reviewed_offsets(document: ExtractedDocument) -> tuple[list[int], int]:
+    """Where the owner's reviewed section headings begin in the source, in the list's order — each found by its hash,
+    as one line or a line joined with the next (a wrapped title), normalised; independent of the chunker's rule
+    (F9, owner, 2026-10-07). Also how many of them are not found exactly once, in order."""
+    texts, lines, reviewed = _texts(document), document.lines, load_reviewed_sections()
+    position = {h: k for k, h in enumerate(reviewed["lines"])}
+    found: dict[int, list[int]] = defaultdict(list)
+    for i, text in enumerate(texts):
+        for candidate in (text, *([f"{text} {texts[i + 1]}"] if i + 1 < len(texts) else [])):
+            k = position.get(hashlib.sha256(normalise_heading(candidate).encode("utf-8")).hexdigest())
+            if k is not None:
+                found[k].append(lines[i].start)
+    offsets = [found[k][0] for k in range(reviewed["count"]) if len(found[k]) == 1]
+    in_order = offsets == sorted(offsets)
+    return offsets, reviewed["count"] - (len(offsets) if in_order else 0)
+
+
+def _structural(
+    document: ExtractedDocument, rule: Mapping[str, Any], starts: list[int], reviewed: list[int]
+) -> set[int]:
+    """Offsets where a unit may begin after an entry: entries, the reviewed headings, governorate sections, notes."""
+    patterns = [rule["section_pattern"], rule.get("notes", {}).get("first_pattern", "(?!)")]
     compiled = [re.compile(p) for p in patterns]
     texts = _texts(document)
     heads = {line.start for line, t in zip(document.lines, texts, strict=True) if any(p.match(t) for p in compiled)}
-    return heads | set(starts)
+    return heads | set(starts) | set(reviewed)
+
+
+def _past_heading(entries: Mapping[int, list[Row]], starts: Sequence[int], reviewed: Sequence[int]) -> int:
+    """Entries whose last chunk ends past the next reviewed heading after the entry's start."""
+    past = 0
+    for k, rows in entries.items():
+        following = [h for h in reviewed if k >= 0 and h > starts[k]]
+        past += bool(following) and rows[-1].end > following[0]
+    return past
 
 
 def _entry_ok(stored: Stored, rows: list[Row], start: int, name: str, after: Row | None, heads: set[int]) -> bool:
@@ -226,29 +266,55 @@ def _stray_name_lines(stored: Stored, entries: Mapping[int, list[Row]], first_li
 
 
 def check_entries(stored: Stored) -> bool:
-    """VP.5b (reopened): 15 entries, names by the pattern, none spanned, identity carried, exact reassembly."""
+    """VP.5b (reopened; F9): 15 entries, names by the pattern, none spanned, identity carried, exact reassembly; none
+    running past the next of the owner's reviewed headings."""
     rule, document = stored.meta["chunking"], stored.document
+    reviewed, unfound = _reviewed_offsets(document)
     starts, names, first_lines, unmatched = _entry_names(stored, rule)
     spanned = sum(any(r.start < s < r.end for s in starts) for r in stored.rows)
     entries: dict[int, list[Row]] = defaultdict(list)
     for r in (r for r in stored.rows if r.context is not None):
         entries[bisect_right(starts, r.start) - 1].append(r)
     following = {r.seq: stored.rows[i + 1] if i + 1 < len(stored.rows) else None for i, r in enumerate(stored.rows)}
-    heads = _structural(document, rule, starts)
+    heads = _structural(document, rule, starts, reviewed)
     good = sum(
         k >= 0 and _entry_ok(stored, rows, starts[k], names[k], following[rows[-1].seq], heads)
         for k, rows in entries.items()
     )
     kinds = _split_kinds(entries, tuple(rule["field_labels"]))
     stray = _stray_name_lines(stored, entries, first_lines)
+    past = _past_heading(entries, starts, reviewed)
     print(
         f"VP.5b: entries in the PDF {len(starts)}, with chunks {len(entries)}, reassembled exactly {good}; "
         f"names off the pattern {unmatched}, name lines left in a previous unit {stray}; "
         f"chunks spanning two entries {spanned}; entry chunks {sum(map(len, entries.values()))}; "
-        f"later chunks starting at: {dict(sorted(kinds.items()))}"
+        f"later chunks starting at: {dict(sorted(kinds.items()))}; reviewed headings not found once in order "
+        f"{unfound}, entries running past the next reviewed heading {past}"
     )
     found = len(starts) == len(entries) == good == EXPECTED_ENTRIES
-    return found and unmatched == 0 and stray == 0 and spanned == 0 and -1 not in entries
+    clean = unmatched == 0 and stray == 0 and spanned == 0 and -1 not in entries
+    return found and clean and unfound == 0 and past == 0
+
+
+def _stored_sections(stored: Stored) -> list[str]:
+    """The stored section headings, normalised, in order of first appearance: each chapter (first in a heading path)
+    and each item (second, when numbered)."""
+    skip, seen = {stored.meta["chunking"]["front_matter"], "notes"}, {}
+    for r in (r for r in stored.rows if r.heading_path and r.heading_path[0] not in skip):
+        path = r.heading_path
+        depth = 2 if len(path) > 1 and ITEM.match(path[1]) else 1
+        for n in range(1, depth + 1):
+            seen.setdefault(tuple(path[:n]), normalise_heading(path[n - 1]))
+    return list(seen.values())
+
+
+def check_sections(stored: Stored) -> bool:
+    """VP.5c (F9): the stored REMOVED section headings equal the owner's reviewed list, by fingerprint."""
+    sections, reviewed = _stored_sections(stored), load_reviewed_sections()
+    differs = first_difference(sections, reviewed)
+    verdict = "equal to the reviewed list" if differs is None else f"first difference at position {differs}"
+    print(f"VP.5c: section headings {len(sections)}, reviewed {reviewed['count']}, {verdict}")
+    return differs is None
 
 
 def check_names(stored: Sequence[Stored], persons: Sequence[Sequence[str]]) -> bool:
@@ -273,11 +339,12 @@ def _run(conn: psycopg.Connection, env: Mapping[str, str], rules: Sequence[Mappi
     vp2 = all(offsets)
     by_kind = {s.meta["chunking"]["kind"]: s for s in stored}
     vp5, vp5b = check_terms(by_kind["glossary"]), check_entries(by_kind["report"])
+    vp5c = check_sections(by_kind["report"])
     documents, without = conn.execute(NO_TERMS).fetchone()
     print(f"VP.6: documents {documents}, without data_terms {without}")
     a4 = check_names(stored, names)
-    print(f"pass: VP.2 {vp2}, VP.5 {vp5}, VP.5b {vp5b}, VP.6 {without == 0}, A4 {a4}")
-    return vp2 and vp5 and vp5b and without == 0 and a4
+    print(f"pass: VP.2 {vp2}, VP.5 {vp5}, VP.5b {vp5b}, VP.5c {vp5c}, VP.6 {without == 0}, A4 {a4}")
+    return vp2 and vp5 and vp5b and vp5c and without == 0 and a4
 
 
 def main() -> int:

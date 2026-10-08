@@ -19,7 +19,8 @@ from landrelease_llm.prose.store import chunk_rows, document_row, load_document_
 REPORT_RULE = {
     "kind": "report",
     "front_matter": "front matter",
-    "chapter_pattern": r"^\d{1,2}\.\s+[A-Z][A-Z \-]+$",
+    "chapter_size": 12.0,
+    "chapters": 3,
     "section_pattern": r"^[A-Z]\.\s+.*Governorate$",
     "entry_marker": "Ref:",
     "field_labels": ["Area:", "Findings:"],
@@ -39,6 +40,8 @@ META = {
     "masking": True,
 }
 LINES = [
+    "1. SECTION",
+    "2. SECTION",
     "REMOVED",
     "A. PLACE Governorate",
     "NORTH FIELD",
@@ -48,12 +51,16 @@ LINES = [
 ]
 
 
+HEADINGS = LINES[:3]  # bold at the chapter size: sections count from 1 (F9)
+
+
 def _document() -> ExtractedDocument:
     text, lines = "", []
     for line in LINES:
         if lines:
             text += "\n"
-        lines.append(TextLine(len(text), len(text) + len(line), 1, False, 10.0))
+        heading = line in HEADINGS
+        lines.append(TextLine(len(text), len(text) + len(line), 1, heading, 12.0 if heading else 10.0))
         text += line
     return ExtractedDocument("report.pdf", "a" * 64, text, lines, [0], 0)
 
@@ -171,12 +178,17 @@ def test_a_document_and_its_chunks_are_stored_with_offsets_pages_headings_and_te
         prose_database,
         "SELECT seq, char_start, char_end, page_from, page_to, heading_path, token_count FROM rag.chunk ORDER BY seq",
     )
-    assert [row[5][-1] for row in stored] == ["REMOVED", "A. PLACE Governorate", "NORTH FIELD"]
+    assert [row[5][-1] for row in stored] == [
+        "1. SECTION",
+        "2. SECTION",
+        "A. PLACE Governorate",  # with `REMOVED`, heading only, at its start (group 4)
+        "NORTH FIELD",
+    ]
     assert all(row[3] == row[4] == 1 and row[1] < row[2] and row[6] > 0 for row in stored)
     assert counts == {
         "documents_inserted": 1,
         "documents_updated": 0,
-        "chunks_inserted": 3,
+        "chunks_inserted": 4,
         "chunks_updated": 0,
         "chunks_deleted": 0,
     }

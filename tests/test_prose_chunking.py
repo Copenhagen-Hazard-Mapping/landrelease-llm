@@ -7,7 +7,9 @@ Synthetic documents only, built here as reader output; a word counter stands in 
 tokenizer, so no model is loaded. No database.
 """
 
-from landrelease_llm.prose.chunking import Chunk, chunk_document
+import pytest
+
+from landrelease_llm.prose.chunking import Chunk, chunk_document, notes_offset
 from landrelease_llm.prose.reader import ExtractedDocument, TextLine
 
 LIMIT = 12  # words, standing in for tokens
@@ -40,7 +42,8 @@ GLOSSARY = {"kind": "glossary", "headword_sizes": [10.0], "section": "Terms", "f
 REPORT = {
     "kind": "report",
     "front_matter": "front matter",
-    "chapter_pattern": r"^\d{1,2}\.\s+[A-Z][A-Z \-]+$",
+    "chapter_size": 12.0,
+    "chapters": 3,
     "section_pattern": r"^[A-Z]\.\s+.*Governorate$",
     "entry_marker": "Ref:",
     "field_labels": [
@@ -55,6 +58,17 @@ REPORT = {
     ],
     "context_field": "Area:",
 }
+
+
+def _before(chapter: int) -> tuple:
+    """Minimal sections 1 … `chapter` − 1, bold at the chapter size: sections count from 1 (F9), and a fixture keeps
+    the real report's numbering."""
+    return tuple((f"{n}. SECTION", True, 12) for n in range(1, chapter))
+
+
+def _alone(chapter: int) -> list[tuple]:
+    """The units of `_before(chapter)`: heading path and text."""
+    return [((f"{n}. SECTION",), f"{n}. SECTION") for n in range(1, chapter)]
 
 
 def test_every_chunk_recovers_its_text_from_its_offsets_and_knows_its_pages() -> None:
@@ -82,11 +96,11 @@ def test_numbered_clauses_are_one_chunk_each_with_the_chain_of_clauses_as_headin
     chunks = chunk_document(document, NUMBERED, words, LIMIT)
 
     assert [(c.heading_path, c.content(document.text)) for c in chunks] == [
-        (("3 Terms",), "3 Terms"),
-        (("3 Terms", "3.1 land release"), "3.1 land release\nthe process of release."),
-        (("5 Process",), "5 Process"),
-        (("5 Process", "5.2 Survey"), "5.2 Survey"),
-        (("5 Process", "5.2 Survey", "5.2.1 Non-technical survey is done."), "5.2.1 Non-technical survey is done."),
+        (("3 Terms", "3.1 land release"), "3 Terms\n3.1 land release\nthe process of release."),
+        (
+            ("5 Process", "5.2 Survey", "5.2.1 Non-technical survey is done."),
+            "5 Process\n5.2 Survey\n5.2.1 Non-technical survey is done.",
+        ),
     ]
 
 
@@ -135,7 +149,8 @@ def test_a_glossary_term_is_one_chunk_even_when_its_headword_wraps() -> None:
 def _report() -> ExtractedDocument:
     return _doc(
         ("Introduction text.",),
-        ("REMOVED",),
+        *_before(3),
+        ("REMOVED", True, 12),
         ("A. PLACE Governorate",),
         ("NORTH FIELD near a village",),
         ("Ref: 1",),
@@ -158,12 +173,12 @@ def test_a_report_entry_starts_at_the_line_before_its_marker_and_carries_its_hea
 
     assert [(c.heading_path, c.content(document.text).splitlines()[0]) for c in chunks] == [
         (("front matter",), "Introduction text."),
-        (("REMOVED",), "REMOVED"),
-        (("REMOVED", "A. PLACE Governorate"), "A. PLACE Governorate"),
+        *_alone(3),
+        (("REMOVED", "A. PLACE Governorate"), "REMOVED"),
         (("REMOVED", "A. PLACE Governorate", "NORTH FIELD near a village"), "NORTH FIELD near a village"),
         (("REMOVED", "A. PLACE Governorate", "SOUTH FIELD by the river"), "SOUTH FIELD by the river"),
     ]
-    assert chunks[3].context == "NORTH FIELD near a village\nA. PLACE Governorate\nArea: hillside by the road"
+    assert chunks[4].context == "NORTH FIELD near a village\nA. PLACE Governorate\nArea: hillside by the road"
     assert chunks[0].context is None
 
 
@@ -194,8 +209,7 @@ def test_a_clause_number_alone_on_its_line_takes_the_next_line_as_its_heading() 
     chunks = chunk_document(document, STANDARD, words, LIMIT)
 
     assert [(c.heading_path, c.content(document.text)) for c in chunks] == [
-        (("3 Terms",), "3 Terms"),
-        (("3 Terms", "3.1 land release"), "3.1\nland release\nthe process of release."),
+        (("3 Terms", "3.1 land release"), "3 Terms\n3.1\nland release\nthe process of release."),
     ]
 
 
@@ -228,8 +242,7 @@ def test_subclauses_before_the_first_top_level_clause_are_front_matter() -> None
 
     assert [(c.heading_path, c.content(document.text)) for c in chunks] == [
         (("front matter",), "Contents\n1 Scope 6\n1.1 Detail 6"),
-        (("1 Scope",), "1 Scope"),
-        (("1 Scope", "1.1 Detail follows."), "1.1 Detail follows."),
+        (("1 Scope", "1.1 Detail follows."), "1 Scope\n1.1 Detail follows."),
     ]
 
 
@@ -285,9 +298,7 @@ def test_annex_a_is_numbered_with_its_heading_first_and_the_amendment_record_is_
 
     assert [c.heading_path for c in chunks] == [
         ("Terms", "workplace"),
-        ("Annex A Guidance",),
         ("Annex A Guidance", "1 Purpose"),
-        ("Annex A Guidance", "2 Terms"),
         ("Annex A Guidance", "2 Terms", "2.1 term"),
         ("Amendment record",),
     ]
@@ -318,12 +329,13 @@ def test_an_amendment_record_over_the_limit_is_split_at_amendment_numbers_in_seq
     assert all(c.token_count <= LIMIT for c in chunks)
 
 
-REPORT_NOTES = {**REPORT, "notes": {"first_pattern": r"^1\s+\S", "expected": 3}}
+REPORT_NOTES = {**REPORT, "chapters": 10, "notes": {"first_pattern": r"^1\s+\S", "expected": 3}}
 
 
 def test_notes_are_one_chunk_each_and_start_only_at_the_next_expected_number() -> None:
     document = _doc(
-        ("REMOVED",),
+        *_before(10),
+        ("REMOVED", True, 12),
         ("5 c) do this.",),
         ("1 See Section 9, below.",),
         ("2 A log:",),
@@ -335,6 +347,7 @@ def test_notes_are_one_chunk_each_and_start_only_at_the_next_expected_number() -
     chunks = chunk_document(document, REPORT_NOTES, words, 40)
 
     assert [(c.heading_path, c.content(document.text)) for c in chunks] == [
+        *_alone(10),
         (("REMOVED",), "REMOVED\n5 c) do this."),
         (("notes", "note 1"), "1 See Section 9, below."),
         (("notes", "note 2"), "2 A log:\n9.9.91 two injured\n2 deaths later"),
@@ -343,7 +356,7 @@ def test_notes_are_one_chunk_each_and_start_only_at_the_next_expected_number() -
 
 
 def test_missing_note_numbers_are_reported_not_guessed(caplog) -> None:
-    document = _doc(("REMOVED",), ("1 First.",), ("3 Third.",))
+    document = _doc(*_before(10), ("REMOVED", True, 12), ("1 First.",), ("3 Third.",))
 
     with caplog.at_level("WARNING", logger="landrelease_llm.prose.chunking"):
         chunks = chunk_document(document, REPORT_NOTES, words, 40)
@@ -370,6 +383,7 @@ def _wrapped_report(*before_name: tuple) -> ExtractedDocument:
     """Two entries: the first ends with ordinary text; the second's bold name wraps over two lines. Names and
     headings are bold at 12, body text at 10, as in the REMOVED report."""
     return _doc(
+        *_before(3),
         ("REMOVED", True, 12),
         ("A. PLACE Governorate", True, 12),
         ("NORTH FIELD: Mines Near a Village", True, 12),
@@ -401,6 +415,7 @@ def test_an_entry_name_wrapped_over_two_bold_lines_is_one_name_and_its_entry_sta
 
 def test_a_governorate_or_chapter_heading_before_a_name_stays_out_of_it() -> None:
     document = _doc(
+        *_before(3),
         ("REMOVED", True, 12),
         ("A. PLACE Governorate", True, 12),
         ("NORTH FIELD: Mines Near a Village", True, 12),
@@ -412,10 +427,10 @@ def test_a_governorate_or_chapter_heading_before_a_name_stays_out_of_it() -> Non
         ("Findings: markers gone.", False, 10),
     )
 
-    chunks = chunk_document(document, REPORT, words, 40)
+    chunks = chunk_document(document, {**REPORT, "chapters": 4}, words, 40)
 
     assert [c.heading_path for c in chunks] == [
-        ("REMOVED",),
+        *(path for path, _ in _alone(3)),
         ("REMOVED", "A. PLACE Governorate"),
         ("REMOVED", "A. PLACE Governorate", "NORTH FIELD: Mines Near a Village"),
         ("4. MORE MINEFIELDS",),
@@ -489,4 +504,252 @@ def test_in_a_glossary_a_bold_line_ending_in_a_full_stop_is_never_part_of_a_head
     assert [(c.heading_path, c.content(document.text)) for c in chunks] == [
         (("Terms", "community liaison"), "community liaison\nwork with communities, see\ncommunity liaison."),
         (("Terms", "public information dissemination"), "public information dissemination\ninforming the public."),
+    ]
+
+
+# F9 (owner, 2026-10-07): sections by numbering sequence, the recommendation items under section 10.
+SECTIONS = {
+    **REPORT,
+    "chapter_size": 12.0,
+    "chapters": 10,
+    "items_under": 10,
+    "items": 5,
+    "notes": {"first_pattern": r"^1\s+\S", "expected": 2},
+}
+WRAPPED = "REMOVED"
+RECOMMENDATIONS = "REMOVED"
+
+
+def _sectioned(*, without: str = "", lists_bold: bool = False, extra: tuple = ()) -> ExtractedDocument:
+    """The REMOVED report's layout in miniature: headings, names and subheadings bold at 12, body regular at 12, notes
+    at 10. `without` drops the line starting so; `lists_bold` sets the lists of sections 5 and 9 bold at 12; `extra`
+    lines go after the last item, before the notes."""
+    lists = (lists_bold, 12)
+    lines = [
+        ("Front text.", False, 12),
+        ("REMOVED", True, 12),
+        ("Mines were sown.", False, 12),
+        ("REMOVED", True, 12),
+        ("Casualties rose.", False, 12),
+        ("REMOVED", True, 12),
+        ("A. PLACE Governorate", True, 12),
+        ("PLACE FIELD: Unmapped Minefield", True, 12),
+        ("Ref: 86", True, 12),
+        ("Area: PLACE", True, 12),
+        ("Findings: mines along the border.", False, 12),
+        ("REMOVED", True, 12),
+        ("Officers were interviewed.", False, 12),
+        ("Interview #1: Strategy in laying mines", True, 12),
+        ("REMOVED", True, 12),
+        ("The most common mines.", False, 12),
+        ("1. Two of the mines are Italian.", *lists),
+        ("2. The SB-33 is scatterable.", *lists),
+        ("3. The PMN [54] is Soviet.", *lists),
+        ("6. THE THREAT TO NON-COMBATANTS: VULNERABLE", True, 12),
+        ("OCCUPATIONS AND CASE HISTORIES", True, 12),
+        ("Herders are at risk.", False, 12),
+        ("a) Firewood Collection", True, 12),
+        ("Wood is gathered.", False, 12),
+        ("REMOVED", True, 12),
+        ("Casualties continue.", False, 12),
+        ("A. Suleimaniya", True, 12),
+        ("The hospital is full.", False, 12),
+        ("REMOVED", True, 12),
+        ("Community Initiatives", True, 12),
+        ("Villagers clear fields.", False, 12),
+        ("REMOVED", True, 12),
+        ("Source of Law", True, 12),
+        ("Customary law applies.", False, 12),
+        ("1. Starvation of civilians is prohibited.", *lists),
+        ("2. It is prohibited to attack crops.", *lists),
+        (RECOMMENDATIONS, True, 12),
+        ("REMOVED", True, 12),
+        ("Educate the people.", False, 12),
+        ("REMOVED", True, 12),
+        ("a) Mark the fields.", False, 12),
+        ("b) Fence them.", False, 12),
+        ("REMOVED", True, 12),
+        ("Clear the land.", False, 12),
+        ("REMOVED", True, 12),
+        ("Supply the hospitals.", False, 12),
+        ("REMOVED", True, 12),
+        ("a) Urge the United Nations.", False, 12),
+        ("c) Ban the trade.", False, 12),
+        *extra,
+        ("1 First note.", False, 10),
+        ("2 Second note.", False, 10),
+    ]
+    return _doc(*(line for line in lines if not (without and line[0].startswith(without))))
+
+
+def _units(document: ExtractedDocument, rule: dict = SECTIONS) -> dict[tuple[str, ...], str]:
+    """Each heading path with its whole text (a large limit: one chunk per unit)."""
+    return {c.heading_path: c.content(document.text) for c in chunk_document(document, rule, words, 400)}
+
+
+def test_sections_are_found_by_their_number_whatever_characters_follow_it() -> None:
+    """Sections 4 (apostrophe), 6 (colon) and 8 (commas) were no units under the capitals-only pattern."""
+    top = list(dict.fromkeys(path[0] for path in _units(_sectioned()) if path[0] != "notes"))
+
+    assert top == [
+        "front matter",
+        "REMOVED",
+        "REMOVED",
+        "REMOVED",
+        "REMOVED",
+        "REMOVED",
+        WRAPPED,
+        "REMOVED",
+        "REMOVED",
+        "REMOVED",
+        RECOMMENDATIONS,
+    ]
+
+
+def test_an_entry_ends_where_the_next_section_begins() -> None:
+    """The PLACE-SAHELA entry ran on over section 4."""
+    units = _units(_sectioned())
+
+    entry = units[("REMOVED", "A. PLACE Governorate", "PLACE FIELD: Unmapped Minefield")]
+    assert entry.endswith("Findings: mines along the border.")
+    assert units[("REMOVED",)].endswith("Strategy in laying mines")
+
+
+def test_a_title_wrapped_onto_a_bold_capitals_line_is_one_heading_and_a_bold_lower_case_line_is_body() -> None:
+    units = _units(_sectioned())
+
+    assert units[(WRAPPED,)].startswith("6. THE THREAT TO NON-COMBATANTS: VULNERABLE\nOCCUPATIONS AND CASE HISTORIES\n")
+    assert (
+        "\nCommunity Initiatives\nVillagers clear fields."
+        in units[("REMOVED",)]
+    )
+
+
+def test_numbered_lists_inside_sections_5_and_9_stay_body_text_even_set_bold_at_the_heading_size() -> None:
+    for lists_bold in (False, True):
+        units = _units(_sectioned(lists_bold=lists_bold))
+
+        assert units[("REMOVED",)].endswith(
+            "1. Two of the mines are Italian.\n2. The SB-33 is scatterable.\n3. The PMN [54] is Soviet."
+        )
+        assert units[("REMOVED",)].endswith(
+            "1. Starvation of civilians is prohibited.\n2. It is prohibited to attack crops."
+        )
+        assert not any(path[-1].startswith(("1. Two", "1. Starvation")) for path in units)
+
+
+def test_subheadings_stay_body_text_of_their_section() -> None:
+    units = _units(_sectioned())
+
+    assert "\na) Firewood Collection\n" in units[(WRAPPED,)]
+    assert "\nA. Suleimaniya\n" in units[("REMOVED",)]
+    assert "\nSource of Law\n" in units[("REMOVED",)]
+    assert "\nInterview #1:" in units[("REMOVED",)]
+
+
+def test_the_items_after_section_10_are_units_under_it_and_the_last_ends_where_the_notes_begin() -> None:
+    units = _units(_sectioned())
+    paths = list(units)
+
+    items = [path for path in paths if path[0] == RECOMMENDATIONS]
+    assert items == [
+        (RECOMMENDATIONS, "REMOVED"),
+        (RECOMMENDATIONS, "REMOVED"),
+        (RECOMMENDATIONS, "REMOVED"),
+        (RECOMMENDATIONS, "REMOVED"),
+        (RECOMMENDATIONS, "REMOVED"),
+    ]
+    assert units[(RECOMMENDATIONS, "REMOVED")].startswith(f"{RECOMMENDATIONS}\nREMOVED\n")
+    assert units[(RECOMMENDATIONS, "REMOVED")].endswith("a) Mark the fields.\nb) Fence them.")
+    assert units[(RECOMMENDATIONS, "REMOVED")].endswith("c) Ban the trade.")
+    assert paths[paths.index((RECOMMENDATIONS, "REMOVED")) + 1] == ("notes", "note 1")
+    assert [path for path in paths if path[0] == "notes"] == [("notes", "note 1"), ("notes", "note 2")]
+
+
+def test_a_document_missing_a_section_is_refused_naming_the_missing_number() -> None:
+    """Owner, 2026-10-07: a missing number must not leave later sections merged into earlier ones."""
+    with pytest.raises(ValueError, match=r"chapters: 1 of 10 found in sequence; missing \[2\]"):
+        chunk_document(_sectioned(without="REMOVED"), SECTIONS, words, 400)
+
+
+def test_a_document_missing_an_item_is_refused_naming_the_missing_number() -> None:
+    with pytest.raises(ValueError, match=r"items: 2 of 5 found in sequence; missing \[3\]"):
+        chunk_document(_sectioned(without="REMOVED"), SECTIONS, words, 400)
+
+
+def test_where_the_notes_begin_is_refused_too_when_a_number_is_missing() -> None:
+    """The reading step asks where the notes begin (note markers); it must not answer for a broken sequence."""
+    assert notes_offset(_sectioned(), SECTIONS) == _sectioned().text.index("1 First note.")
+    with pytest.raises(ValueError, match=r"missing \[2\]"):
+        notes_offset(_sectioned(without="REMOVED"), SECTIONS)
+
+
+def test_a_section_numbered_past_the_expected_count_is_refused_like_a_missing_one() -> None:
+    """Owner, 2026-10-07: stored as body text, a surplus `11.` would pass the comparison with the reviewed list."""
+    surplus = (("11. ANNEX", True, 12), ("Annexed text.", False, 12))
+
+    with pytest.raises(ValueError, match=r"chapters: 11 found, 10 expected"):
+        chunk_document(_sectioned(extra=surplus), SECTIONS, words, 400)
+    # the same number in body type is no heading and refuses nothing
+    assert len(chunk_document(_sectioned(extra=(("11. Annexed text.", False, 12),)), SECTIONS, words, 400)) > 0
+
+
+def test_a_line_taken_as_an_item_is_never_a_surplus_section() -> None:
+    """Owner, 2026-10-07: items 1–4 under a last chapter 3 — item 4 is numbered chapters + 1 and is an item."""
+    rule = {**SECTIONS, "chapters": 3, "items_under": 3, "items": 4, "notes": {**SECTIONS["notes"], "expected": 1}}
+    items = [line for n in range(1, 5) for line in ((f"{n}. ITEM", True, 12), (f"Item {n} text.", False, 12))]
+    document = _doc(*_before(3), ("3. RECOMMENDATIONS", True, 12), *items, ("1 First note.", False, 10))
+
+    paths = [c.heading_path for c in chunk_document(document, rule, words, 400)]
+
+    assert paths[-5:] == [*(("3. RECOMMENDATIONS", f"{n}. ITEM") for n in range(1, 5)), ("notes", "note 1")]
+
+
+def test_an_item_numbered_past_the_expected_count_is_refused() -> None:
+    """Owner, 2026-10-07: an extra `6.` must not end up silently inside item 5."""
+    surplus = (("6. FURTHER MEASURES", True, 12), ("More.", False, 12))
+
+    with pytest.raises(ValueError, match=r"items: 6 found, 5 expected"):
+        chunk_document(_sectioned(extra=surplus), SECTIONS, words, 400)
+
+
+# Group 4 (owner, 2026-10-07): a unit whose text is only its heading joins the next unit, which keeps its own path.
+def test_a_heading_only_unit_joins_the_next_unit_which_keeps_its_own_heading_path() -> None:
+    chunks = chunk_document(_sectioned(), SECTIONS, words, 400)
+    document = _sectioned()
+
+    assert (RECOMMENDATIONS,) not in [c.heading_path for c in chunks]
+    first = next(c for c in chunks if c.heading_path == (RECOMMENDATIONS, "REMOVED"))
+    assert first.content(document.text) == "REMOVED\nREMOVED\nEducate the people."
+
+
+def test_a_heading_only_unit_before_an_entry_stays_as_it_is() -> None:
+    """An entry starts at its name (VP.5b), and the governorate travels in every entry's context."""
+    document = _sectioned()
+    chunks = chunk_document(document, SECTIONS, words, 400)
+
+    governorate = [c for c in chunks if c.heading_path[-1] == "A. PLACE Governorate"]
+    assert len(governorate) == 1 and governorate[0].content(document.text).endswith("A. PLACE Governorate")
+    entry = next(c for c in chunks if c.heading_path[-1] == "PLACE FIELD: Unmapped Minefield")
+    assert entry.content(document.text).startswith("PLACE FIELD: Unmapped Minefield\nRef: 86")
+
+
+def test_a_heading_only_clause_joins_its_first_subclause_and_stays_when_no_subclause_follows() -> None:
+    document = _doc(
+        ("4 The land release process",),
+        ("4.1 General",),
+        ("Land is released.",),
+        ("5 Lone heading",),
+        ("6 Information management",),
+        ("Records are kept.",),
+        ("7 Last heading",),
+    )
+
+    chunks = chunk_document(document, NUMBERED, words, 400)
+
+    assert [(c.heading_path, c.content(document.text)) for c in chunks] == [
+        (("4 The land release process", "4.1 General"), "4 The land release process\n4.1 General\nLand is released."),
+        (("5 Lone heading",), "5 Lone heading"),
+        (("6 Information management",), "6 Information management\nRecords are kept."),
+        (("7 Last heading",), "7 Last heading"),
     ]

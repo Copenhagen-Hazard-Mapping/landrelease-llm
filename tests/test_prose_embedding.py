@@ -21,6 +21,10 @@ from landrelease_llm.prose.embedding import embed_missing, embedding_text, load_
 from landrelease_llm.prose.store import ChunkRow, chunk_rows, document_row, store_document
 
 DIMS = 1024
+# test_prose_store's fixture stores 4 chunks: sections 1 and 2 (heading only, added for F9), the governorate with
+# section 3 (heading only) at its start (group 4), the entry. The counts below follow from it; the guard in the first
+# test keeps them from holding on an empty store.
+FIXTURE_CHUNKS = 4
 EMBEDDED_SEQS = "SELECT count(*) FROM rag.chunk_embedding e JOIN rag.chunk c ON c.id = e.chunk_id"
 
 
@@ -131,8 +135,9 @@ def test_every_chunk_without_an_embedding_gets_one_of_1024_dimensions_from_conte
 
     added = _embed(stored, encoder)
 
-    assert added == 3
-    assert _count(stored, "SELECT count(*) FROM rag.chunk_embedding WHERE model_id = 1") == 3
+    assert len(_chunk_rows()) == FIXTURE_CHUNKS  # every stored chunk, none skipped
+    assert added == FIXTURE_CHUNKS  # every chunk embedded once
+    assert _count(stored, "SELECT count(*) FROM rag.chunk_embedding WHERE model_id = 1") == FIXTURE_CHUNKS
     assert _count(stored, "SELECT min(vector_dims(embedding)) FROM rag.chunk_embedding") == DIMS
     entry = next(text for text in encoder.texts if "NORTH FIELD" in text)
     assert entry.startswith("NORTH FIELD\nA. PLACE Governorate\nArea: hillside where [PERSON-1] lived\n\nNORTH FIELD")
@@ -157,7 +162,7 @@ def test_an_updated_chunk_loses_its_embedding_and_only_it_is_embedded_again(stor
 
     assert counts["chunks_updated"] == 1
     assert _count(stored, f"{EMBEDDED_SEQS} WHERE c.seq = {rows[0].seq}") == 0
-    assert _count(stored, "SELECT count(*) FROM rag.chunk_embedding") == 2
+    assert _count(stored, "SELECT count(*) FROM rag.chunk_embedding") == FIXTURE_CHUNKS - 1  # only the updated one gone
     encoder = StandIn()
     assert _embed(stored, encoder) == 1
     assert len(encoder.texts) == 1
@@ -170,7 +175,7 @@ def test_a_chunk_that_is_gone_takes_its_embedding_with_it(stored: str) -> None:
     counts = _restore(stored, _chunk_rows()[:-1])
 
     assert counts["chunks_deleted"] == 1
-    assert _count(stored, "SELECT count(*) FROM rag.chunk_embedding") == 2
+    assert _count(stored, "SELECT count(*) FROM rag.chunk_embedding") == FIXTURE_CHUNKS - 1  # only the deleted one gone
 
 
 @pytest.mark.db
