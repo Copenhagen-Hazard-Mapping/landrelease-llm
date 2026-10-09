@@ -58,3 +58,14 @@ it decides, and the source.
   where VP.5b's chapter boundaries lie.
 - **Source:** the owner's list of the report's ten section headings and the five items of section 10, reviewed against
   the PDF, 2026-10-07; fingerprint written 2026-10-07.
+
+## Licences of dependencies added for the answer interface
+
+Each read from the installed package's metadata; added in the Gate 1 phase (`specs/2026-10-08-answer-ui/`).
+
+| package | version locked | licence | used for |
+|---|---|---|---|
+| `httpx` | 0.28.1 | BSD-3-Clause (`License`) | the chat-model client, `src/landrelease_llm/answer/llm.py`; a direct dependency since 2026-10-08, transitive before |
+| `streamlit` | 1.65.0 | Apache-2.0 (`License-Expression`) | the interface, optional extra `ui` |
+
+`mistralai` (Apache-2.0) was removed on 2026-10-08, unused.
