@@ -22,7 +22,8 @@ dependencies = [
     "alembic>=1.20.0",
     "python-dotenv>=1.2.3",
     "pydantic>=2.13.5",
-    "mistralai>=2.10.1",
+    # The answer interface's chat client: OpenAI-compatible chat completions (Mistral, later a local server).
+    "httpx>=0.28.1",
     # Reads CHM's ontology workbooks (P2).
     "openpyxl>=3.1.5",
     # Reads the prose documents (P3).
@@ -35,6 +36,8 @@ embeddings = ["sentence-transformers>=6.1.0"]
 # Retrieval metrics.
 eval = ["ranx>=0.3.21"]
 dev = ["pytest>=9.1.1", "ruff>=0.16.9"]
+# The answer interface for Gate 1; 1.31 is the first release with st.write_stream.
+ui = ["streamlit>=1.31"]
 
 [tool.ruff]
 line-length = 120
