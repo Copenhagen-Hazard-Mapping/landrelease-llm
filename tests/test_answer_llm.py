@@ -99,7 +99,7 @@ def _stream_reply(body: bytes) -> Callable[[httpx.Request], httpx.Response]:
 def test_settings_come_from_the_process_environment(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     assert (settings.base_url, settings.model, settings.api_key) == (MISTRAL_URL, MODEL, FAKE_KEY)
-    assert (settings.max_tokens, settings.timeout_s) == (800, 60.0)
+    assert (settings.max_tokens, settings.timeout_s, settings.connect_timeout_s) == (800, 60.0, 10.0)
     assert settings.provider.name == "mistral"
     assert settings.provider.external is True
 
@@ -235,10 +235,10 @@ def test_mistral_gets_no_stream_options(tmp_path: Path) -> None:
     assert "stream_options" not in recorder.body()
 
 
-def test_the_request_timeout_is_60_seconds(tmp_path: Path) -> None:
+def test_the_connect_timeout_is_10_seconds_and_the_reply_timeout_60(tmp_path: Path) -> None:
     recorder = Recorder(_json_reply(_completion()))
     _model(_settings(tmp_path), recorder).complete(MESSAGES)
-    assert recorder.requests[-1].extensions["timeout"] == {"connect": 60.0, "read": 60.0, "write": 60.0, "pool": 60.0}
+    assert recorder.requests[-1].extensions["timeout"] == {"connect": 10.0, "read": 60.0, "write": 60.0, "pool": 60.0}
 
 
 def test_a_timeout_raises_chat_timeout(tmp_path: Path) -> None:
@@ -254,7 +254,8 @@ def test_a_timeout_raises_chat_timeout(tmp_path: Path) -> None:
 
 def test_complete_returns_text_model_as_returned_and_usage(tmp_path: Path) -> None:
     reply = _model(_settings(tmp_path), Recorder(_json_reply(_completion()))).complete(MESSAGES)
-    assert reply == Reply("Cancellation is [1].", "mistral-small-2506", 120, 7, truncated=False)
+    assert reply == Reply("Cancellation is [1].", "mistral-small-2506", 120, 7, "stop")
+    assert reply.truncated is False
 
 
 def test_a_reply_cut_by_the_token_limit_is_marked_truncated(tmp_path: Path) -> None:
@@ -265,14 +266,16 @@ def test_a_reply_cut_by_the_token_limit_is_marked_truncated(tmp_path: Path) -> N
 def test_streaming_yields_text_pieces_and_ends_with_model_and_usage(tmp_path: Path) -> None:
     stream = _model(_settings(tmp_path), Recorder(_stream_reply(STREAM_BODY))).stream(MESSAGES)
     assert list(stream) == ["Cancellation ", "is [1]."]
-    assert stream.reply == Reply("Cancellation is [1].", "mistral-small-2506", 120, 4, truncated=False)
+    assert stream.reply == Reply("Cancellation is [1].", "mistral-small-2506", 120, 4, "stop")
+    assert stream.reply.truncated is False
 
 
 def test_a_stream_cut_by_the_token_limit_is_marked_truncated(tmp_path: Path) -> None:
     body = _sse(_delta("Cancellation "), _delta("is", finish="length"))
     stream = _model(_settings(tmp_path), Recorder(_stream_reply(body))).stream(MESSAGES)
     list(stream)
-    assert stream.reply == Reply("Cancellation is", "mistral-small-2506", None, None, truncated=True)
+    assert stream.reply == Reply("Cancellation is", "mistral-small-2506", None, None, "length")
+    assert stream.reply.truncated is True
 
 
 def test_the_reply_of_an_unfinished_stream_is_refused(tmp_path: Path) -> None:
@@ -293,8 +296,109 @@ def test_a_failed_stream_raises_chat_error_with_the_status(tmp_path: Path) -> No
 
 def test_the_fake_model_records_what_it_is_sent_and_replies_as_scripted() -> None:
     fake = FakeChatModel(["Cancellation ", "is [1]."], model="fake-2026")
-    assert fake.complete(MESSAGES) == Reply("Cancellation is [1].", "fake-2026", 0, 0, truncated=False)
+    assert fake.complete(MESSAGES) == Reply("Cancellation is [1].", "fake-2026", 0, 0, "stop")
     stream = fake.stream(MESSAGES)
     assert list(stream) == ["Cancellation ", "is [1]."]
-    assert stream.reply == Reply("Cancellation is [1].", "fake-2026", 0, 0, truncated=False)
+    assert stream.reply == Reply("Cancellation is [1].", "fake-2026", 0, 0, "stop")
     assert fake.sent == [list(MESSAGES), list(MESSAGES)]
+
+
+# One retry before the first token (owner, 2026-10-09)
+
+
+class Sequenced:
+    """Answers each request with the next of `responses`; a callable entry raises instead."""
+
+    def __init__(self, *responses: Callable[[httpx.Request], httpx.Response]) -> None:
+        self.recorder = Recorder(self._next)
+        self._responses = list(responses)
+
+    def _next(self, request: httpx.Request) -> httpx.Response:
+        return self._responses.pop(0)(request)
+
+
+def _status(code: int) -> Callable[[httpx.Request], httpx.Response]:
+    return lambda request: httpx.Response(code, json={"error": "x"})
+
+
+def _refuse_connection(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("connection refused", request=request)
+
+
+def _time_out_connecting(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectTimeout("timed out", request=request)
+
+
+def _time_out_reading(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("timed out", request=request)
+
+
+@pytest.mark.parametrize(
+    "failure", [_status(429), _status(500), _status(503), _refuse_connection, _time_out_connecting]
+)
+def test_a_call_failing_before_any_reply_is_retried_once(tmp_path: Path, failure: Callable) -> None:
+    sequenced = Sequenced(failure, _json_reply(_completion()))
+    reply = _model(_settings(tmp_path), sequenced.recorder).complete(MESSAGES)
+    assert reply.text == "Cancellation is [1]."
+    assert len(sequenced.recorder.requests) == 2
+
+
+def test_a_second_failure_is_given_up_after_two_requests(tmp_path: Path) -> None:
+    sequenced = Sequenced(_status(503), _status(429))
+    with pytest.raises(ChatError) as excinfo:
+        _model(_settings(tmp_path), sequenced.recorder).complete(MESSAGES)
+    assert "429" in str(excinfo.value)
+    assert len(sequenced.recorder.requests) == 2
+
+
+@pytest.mark.parametrize("failure", [_status(400), _status(401), _time_out_reading])
+def test_other_failures_are_not_retried(tmp_path: Path, failure: Callable) -> None:
+    sequenced = Sequenced(failure, _json_reply(_completion()))
+    with pytest.raises(ChatError):
+        _model(_settings(tmp_path), sequenced.recorder).complete(MESSAGES)
+    assert len(sequenced.recorder.requests) == 1
+
+
+def test_a_stream_failing_before_its_first_piece_is_retried_once(tmp_path: Path) -> None:
+    sequenced = Sequenced(_status(503), _stream_reply(STREAM_BODY))
+    stream = _model(_settings(tmp_path), sequenced.recorder).stream(MESSAGES)
+    assert list(stream) == ["Cancellation ", "is [1]."]
+    assert len(sequenced.recorder.requests) == 2
+
+
+def test_a_stream_failing_after_its_first_piece_is_not_retried(tmp_path: Path) -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        def body() -> Iterator[bytes]:
+            yield f"data: {json.dumps(_delta('Cancellation '))}\n\n".encode()
+            raise httpx.RemoteProtocolError("peer closed connection", request=request)
+
+        return httpx.Response(200, content=body(), headers={"content-type": "text/event-stream"})
+
+    sequenced = Sequenced(broken, _stream_reply(STREAM_BODY))
+    stream = iter(_model(_settings(tmp_path), sequenced.recorder).stream(MESSAGES))
+    assert next(stream) == "Cancellation "
+    with pytest.raises(ChatError):
+        next(stream)
+    assert len(sequenced.recorder.requests) == 1
+
+
+def test_a_stream_without_usage_reports_the_tokens_as_missing_and_does_not_fail(tmp_path: Path) -> None:
+    body = _sse(_delta("Cancellation "), _delta("is [1].", finish="stop"))
+    stream = _model(_settings(tmp_path), Recorder(_stream_reply(body))).stream(MESSAGES)
+    assert list(stream) == ["Cancellation ", "is [1]."]
+    assert (stream.reply.prompt_tokens, stream.reply.completion_tokens) == (None, None)
+
+
+def test_a_second_connect_timeout_is_given_up_as_a_timeout_after_two_requests(tmp_path: Path) -> None:
+    sequenced = Sequenced(_time_out_connecting, _time_out_connecting)
+    with pytest.raises(ChatTimeout) as excinfo:
+        _model(_settings(tmp_path), sequenced.recorder).complete(MESSAGES)
+    assert "10 s" in str(excinfo.value)
+    assert len(sequenced.recorder.requests) == 2
+
+
+def test_a_stream_whose_connection_times_out_is_retried_once(tmp_path: Path) -> None:
+    sequenced = Sequenced(_time_out_connecting, _stream_reply(STREAM_BODY))
+    stream = _model(_settings(tmp_path), sequenced.recorder).stream(MESSAGES)
+    assert list(stream) == ["Cancellation ", "is [1]."]
+    assert len(sequenced.recorder.requests) == 2

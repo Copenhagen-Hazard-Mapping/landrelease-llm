@@ -1,0 +1,14 @@
+{
+  "sources_k": 10,
+  "external_sensitivity": ["public"],
+  "languages": {
+    "en": {
+      "name": "English",
+      "not_in_sources": "The sources provided do not contain the answer to this question."
+    },
+    "ar": {
+      "name": "Arabic",
+      "not_in_sources": "لا تتضمن المصادر المقدمة إجابة عن هذا السؤال."
+    }
+  }
+}

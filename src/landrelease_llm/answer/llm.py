@@ -7,11 +7,16 @@ stream.
 One implementation, `OpenAICompatibleChatModel`, speaks OpenAI-compatible chat completions over `httpx`; it serves
 Mistral now and a local server later by the base URL alone. What differs between the two lives in `PROVIDERS`, chosen
 by the base URL's host — an unknown host is refused. Every request carries the model from `LLM_MODEL` (no default, no
-"latest" alias), temperature 0, at most 800 completion tokens, and a 60-second timeout.
+"latest" alias), temperature 0, at most 800 completion tokens, a 10-second connect timeout and a 60-second timeout
+for the reply.
 
 The key (`MISTRAL_API_KEY`) comes from the process environment only; `.env` holding it is refused. It is sent only as
 the `Authorization` header and appears in no `repr`, exception message or log record: an error carries the HTTP status
 or the class of the transport error, never the response body.
+
+A call that fails before the first token arrives — a connect error or connect timeout, HTTP 429 or a 5xx — is retried
+once, for the live demo (owner, 2026-10-09); never after text has started, and nothing else is retried (a timeout of
+the reply neither). A stalled connection so costs at most about 20 s.
 
 This module builds no prompt and checks no citation (`prompt.py`, `answer.py`), and it decides nothing about which
 chunks may be sent — it only says whether a provider is external.
@@ -36,7 +41,8 @@ BASE_URL_KEY = "LLM_BASE_URL"
 MODEL_KEY = "LLM_MODEL"
 MISTRAL_BASE_URL = "https://api.mistral.ai/v1"
 MAX_TOKENS = 800  # completion tokens (Q2)
-TIMEOUT_S = 60.0  # seconds, each of connect, read, write and pool (Q2)
+TIMEOUT_S = 60.0  # seconds, each of read, write and pool (Q2)
+CONNECT_TIMEOUT_S = 10.0  # seconds (owner, 2026-10-09)
 TRUNCATED = "length"  # the finish reason of a reply cut by the token limit
 STREAM_PREFIX = "data: "
 STREAM_END = "[DONE]"
@@ -67,6 +73,14 @@ class ChatTimeout(ChatError):
     """No reply within the timeout."""
 
 
+class ChatUnavailable(ChatError):
+    """No reply begun: a connect error or connect timeout, HTTP 429 or a 5xx — the failures retried once."""
+
+
+class ChatConnectTimeout(ChatTimeout, ChatUnavailable):
+    """No connection within the connect timeout; retried once like a connect error."""
+
+
 @dataclass(frozen=True)
 class Message:
     role: str
@@ -75,13 +89,18 @@ class Message:
 
 @dataclass(frozen=True)
 class Reply:
-    """The model as the provider returned it; token counts None when the provider reported none."""
+    """The model as the provider returned it; token counts and finish reason None when the provider reported none."""
 
     text: str
     model: str
     prompt_tokens: int | None
     completion_tokens: int | None
-    truncated: bool
+    finish_reason: str | None
+
+    @property
+    def truncated(self) -> bool:
+        """Cut by the token limit."""
+        return self.finish_reason == TRUNCATED
 
 
 def _refuse_keys_in(env_file: Path) -> None:
@@ -128,6 +147,7 @@ class ChatSettings:
     api_key: str | None = field(default=None, repr=False)
     max_tokens: int = MAX_TOKENS
     timeout_s: float = TIMEOUT_S
+    connect_timeout_s: float = CONNECT_TIMEOUT_S
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str], env_file: Path = ENV_FILE) -> "ChatSettings":
@@ -162,7 +182,7 @@ class _Accumulated:
     def reply(self) -> Reply:
         text = "".join(self.pieces)
         tokens = self.usage.get("prompt_tokens"), self.usage.get("completion_tokens")
-        return Reply(text, self.model, *tokens, truncated=self.finish == TRUNCATED)
+        return Reply(text, self.model, *tokens, self.finish)
 
 
 class ReplyStream:
@@ -209,8 +229,7 @@ def _completion_reply(payload: Mapping[str, Any]) -> Reply:
         choice = payload["choices"][0]
         usage = payload.get("usage") or {}
         tokens = usage.get("prompt_tokens"), usage.get("completion_tokens")
-        truncated = choice.get("finish_reason") == TRUNCATED
-        return Reply(choice["message"]["content"], payload["model"], *tokens, truncated=truncated)
+        return Reply(choice["message"]["content"], payload["model"], *tokens, choice.get("finish_reason"))
     except (AttributeError, IndexError, KeyError, TypeError) as exc:
         raise ChatError(f"unexpected reply shape: {type(exc).__name__}") from exc
 
@@ -236,7 +255,10 @@ class OpenAICompatibleChatModel:
         self.settings = settings
         headers = {"Authorization": f"Bearer {settings.api_key}"} if settings.api_key else {}
         self._client = httpx.Client(
-            base_url=settings.base_url, headers=headers, timeout=settings.timeout_s, transport=transport
+            base_url=settings.base_url,
+            headers=headers,
+            timeout=httpx.Timeout(settings.timeout_s, connect=settings.connect_timeout_s),
+            transport=transport,
         )
 
     def __repr__(self) -> str:
@@ -255,16 +277,31 @@ class OpenAICompatibleChatModel:
         name = self.settings.provider.name
         try:
             yield
+        except httpx.ConnectError as exc:
+            raise ChatUnavailable(f"{name}: {type(exc).__name__}") from exc
+        except httpx.ConnectTimeout as exc:
+            raise ChatConnectTimeout(f"{name}: no connection within {self.settings.connect_timeout_s:g} s") from exc
         except httpx.TimeoutException as exc:
             raise ChatTimeout(f"{name}: no reply within {self.settings.timeout_s:g} s") from exc
         except httpx.TransportError as exc:
             raise ChatError(f"{name}: {type(exc).__name__}") from exc
 
     def _check(self, response: httpx.Response) -> None:
-        if response.status_code != httpx.codes.OK:
-            raise ChatError(f"{self.settings.provider.name}: HTTP {response.status_code}")
+        status = response.status_code
+        if status == httpx.codes.TOO_MANY_REQUESTS or status >= httpx.codes.INTERNAL_SERVER_ERROR:
+            raise ChatUnavailable(f"{self.settings.provider.name}: HTTP {status}")
+        if status != httpx.codes.OK:
+            raise ChatError(f"{self.settings.provider.name}: HTTP {status}")
 
     def complete(self, messages: Sequence[Message]) -> Reply:
+        """The whole reply; retried once if no reply was begun."""
+        try:
+            return self._complete_once(messages)
+        except ChatUnavailable as error:
+            logger.warning("%s; retrying once", error)
+            return self._complete_once(messages)
+
+    def _complete_once(self, messages: Sequence[Message]) -> Reply:
         with self._errors():
             response = self._client.post("/chat/completions", json=self._body(messages) | {"stream": False})
         self._check(response)
@@ -281,9 +318,22 @@ class OpenAICompatibleChatModel:
         return ReplyStream(self._events(messages))
 
     def _events(self, messages: Sequence[Message]) -> Iterator[Mapping[str, Any]]:
+        """The stream's events; retried once if it failed before its first event, never after."""
         body = self._body(messages) | {"stream": True}
         if self.settings.provider.stream_options is not None:
             body["stream_options"] = dict(self.settings.provider.stream_options)
+        started = False
+        try:
+            for event in self._events_once(body):
+                started = True
+                yield event
+        except ChatUnavailable as error:
+            if started:
+                raise
+            logger.warning("%s; retrying once", error)
+            yield from self._events_once(body)
+
+    def _events_once(self, body: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
         with self._errors(), self._client.stream("POST", "/chat/completions", json=body) as response:
             self._check(response)
             yield from _stream_events(response.iter_lines())
@@ -299,7 +349,7 @@ class FakeChatModel:
 
     def complete(self, messages: Sequence[Message]) -> Reply:
         self.sent.append(list(messages))
-        return Reply("".join(self.pieces), self.model, 0, 0, truncated=False)
+        return Reply("".join(self.pieces), self.model, 0, 0, "stop")
 
     def stream(self, messages: Sequence[Message]) -> ReplyStream:
         self.sent.append(list(messages))
