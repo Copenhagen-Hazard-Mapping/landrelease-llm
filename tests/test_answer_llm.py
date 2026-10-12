@@ -110,6 +110,36 @@ def test_the_model_has_no_default_and_its_absence_is_refused_naming_the_variable
     assert "LLM_MODEL" in str(excinfo.value)
 
 
+def test_the_model_and_the_base_url_come_from_env_file_when_the_process_has_none(tmp_path: Path) -> None:
+    """Owner, 2026-10-12: one `.env` line sets the model for every entry point; the key stays process-only."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("LLM_MODEL=mistral-large-4-0\nLLM_BASE_URL=http://127.0.0.1:8080/v1\n")
+    settings = ChatSettings.from_environment({"MISTRAL_API_KEY": FAKE_KEY}, env_file)
+    assert (settings.model, settings.base_url, settings.provider.name) == ("mistral-large-4-0", LOCAL_URL, "local")
+
+
+def test_a_value_in_the_process_environment_wins_over_env_file(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("LLM_MODEL=mistral-large-4-0\nLLM_BASE_URL=http://127.0.0.1:8080/v1\n")
+    settings = ChatSettings.from_environment(_environ(LLM_MODEL="mistral-medium-2604"), env_file)
+    assert (settings.model, settings.base_url) == ("mistral-medium-2604", MISTRAL_URL)
+
+
+def test_a_model_in_neither_place_is_refused_naming_both(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        _settings(tmp_path, LLM_MODEL="")
+    assert "LLM_MODEL is not set in .env or in the process environment" in str(excinfo.value)
+
+
+def test_the_entry_points_read_the_settings_env_file_and_the_tests_never_the_developers() -> None:
+    """The interface, `ask --answer` and the smoke command call `from_environment` without a file: `llm.ENV_FILE`,
+    which the suite points at an absent file (`conftest.py`)."""
+    from landrelease_llm import database
+
+    assert llm.ENV_FILE != database.ENV_FILE
+    assert not llm.ENV_FILE.exists()
+
+
 def test_the_base_url_defaults_to_mistral(tmp_path: Path) -> None:
     assert _settings(tmp_path, LLM_BASE_URL="").base_url == MISTRAL_URL
 
@@ -402,3 +432,120 @@ def test_a_stream_whose_connection_times_out_is_retried_once(tmp_path: Path) -> 
     stream = _model(_settings(tmp_path), sequenced.recorder).stream(MESSAGES)
     assert list(stream) == ["Cancellation ", "is [1]."]
     assert len(sequenced.recorder.requests) == 2
+
+
+# Step 5a: the request parameters the chosen models need (owner, 2026-10-12)
+
+# Recorded by the owner on 2026-10-12: mistral-large-4-0 streamed with temperature 0, top_p 1, reasoning_effort "none".
+LARGE_4_STREAM = (
+    'data: {"id":"2e7799828595457c94d5af3fc0258562","object":"chat.completion.chunk","created":1791795534,'
+    '"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"role":"assistant","content":""},'
+    '"finish_reason":null}]}\n'
+    "\n"
+    'data: {"id":"2e7799828595457c94d5af3fc0258562","object":"chat.completion.chunk","created":1791795534,'
+    '"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":"OK"},"finish_reason":null,'
+    '"logprobs":null,"prompt_logprobs":null}],"p":"abcdefghijklmnopqrs"}\n'
+    "\n"
+    'data: {"id":"2e7799828595457c94d5af3fc0258562","object":"chat.completion.chunk","created":1791795534,'
+    '"model":"mistral-large-4-0","choices":[{"index":0,"delta":{"content":""},"finish_reason":"stop",'
+    '"logprobs":null,"prompt_logprobs":null}],"usage":{"prompt_tokens":7,"total_tokens":9,"completion_tokens":2,'
+    '"prompt_tokens_details":{"cached_tokens":0},"service_tier":"standard"},"p":"abcdefghij"}\n'
+    "\n"
+    "data: [DONE]\n"
+)
+# The shape of the owner's non-streamed reply without reasoning_effort; no stream with thinking was recorded.
+THINKING = [{"type": "thinking", "thinking": [{"type": "text", "text": "The user wants"}], "closed": True}]
+GREEDY_ERROR = {
+    "object": "error",
+    "message": "top_p must be 1 when using greedy sampling.",
+    "type": "invalid_request_greedy_sampling",
+    "param": None,
+    "code": "3054",
+    "raw_status_code": 400,
+}
+
+
+def test_every_request_sends_top_p_1_with_temperature_0(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    recorder, streamed = Recorder(_json_reply(_completion())), Recorder(_stream_reply(STREAM_BODY))
+    _model(settings, recorder).complete(MESSAGES)
+    list(_model(settings, streamed).stream(MESSAGES))
+    for sent in (recorder, streamed):
+        assert (sent.body()["temperature"], sent.body()["top_p"]) == (0, 1)
+
+
+def test_reasoning_is_switched_off_only_for_the_models_of_the_table() -> None:
+    assert llm.REASONING_EFFORT == {"mistral-large-4-0": "none", "mistral-medium-2604": "none"}
+
+
+@pytest.mark.parametrize(
+    ("model", "effort"),
+    [("mistral-large-4-0", "none"), ("mistral-medium-2604", "none"), ("mistral-large-2512", None), (MODEL, None)],
+)
+def test_reasoning_effort_is_sent_per_the_table_and_otherwise_not_at_all(
+    tmp_path: Path, model: str, effort: str | None
+) -> None:
+    settings = _settings(tmp_path, LLM_MODEL=model)
+    recorder, streamed = Recorder(_json_reply(_completion())), Recorder(_stream_reply(STREAM_BODY))
+    _model(settings, recorder).complete(MESSAGES)
+    list(_model(settings, streamed).stream(MESSAGES))
+    for sent in (recorder, streamed):
+        assert sent.body().get("reasoning_effort", None) == effort
+        assert ("reasoning_effort" in sent.body()) is (effort is not None)
+
+
+def test_the_recorded_large_4_stream_gives_its_text_finish_reason_and_usage(tmp_path: Path) -> None:
+    """Unknown fields (`p`, `logprobs`, `service_tier`) are ignored; the empty first and last pieces yield nothing."""
+    model = _model(_settings(tmp_path, LLM_MODEL="mistral-large-4-0"), Recorder(_stream_reply(LARGE_4_STREAM.encode())))
+    stream = model.stream(MESSAGES)
+    assert list(stream) == ["OK"]
+    assert stream.reply == Reply("OK", "mistral-large-4-0", 7, 2, "stop")
+
+
+def test_a_streamed_thinking_chunk_is_refused_naming_the_model_and_the_reasoning(tmp_path: Path) -> None:
+    thinking = {"model": "mistral-large-4-0", "choices": [{"index": 0, "delta": {"content": THINKING}}]}
+    body = _sse(thinking, _delta("", finish="length"))
+    stream = _model(_settings(tmp_path, LLM_MODEL="mistral-large-4-0"), Recorder(_stream_reply(body))).stream(MESSAGES)
+    with pytest.raises(ChatError) as excinfo:
+        list(stream)
+    assert type(excinfo.value) is ChatError
+    assert str(excinfo.value) == (
+        "mistral: model 'mistral-large-4-0' sent reasoning (a thinking chunk) instead of answer text"
+    )
+    assert "The user wants" not in str(excinfo.value)
+
+
+def test_a_thinking_chunk_in_a_whole_reply_is_refused_the_same_way(tmp_path: Path) -> None:
+    payload = _completion() | {"model": "mistral-large-4-0"}
+    payload["choices"][0]["message"]["content"] = THINKING
+    model = _model(_settings(tmp_path, LLM_MODEL="mistral-large-4-0"), Recorder(_json_reply(payload)))
+    with pytest.raises(ChatError) as excinfo:
+        model.complete(MESSAGES)
+    assert "'mistral-large-4-0' sent reasoning" in str(excinfo.value)
+
+
+def test_a_4xx_keeps_the_providers_message_apart_from_the_error_text(tmp_path: Path) -> None:
+    """For the smoke command (owner, 2026-10-12); the error text, which the record never stores, stays the status."""
+    settings = _settings(tmp_path, LLM_MODEL="mistral-large-4-0")
+    with pytest.raises(ChatError) as whole:
+        _model(settings, Recorder(_json_reply(GREEDY_ERROR, status=400))).complete(MESSAGES)
+    with pytest.raises(ChatError) as streamed:
+        list(_model(settings, Recorder(_json_reply(GREEDY_ERROR, status=400))).stream(MESSAGES))
+    for excinfo in (whole, streamed):
+        assert str(excinfo.value) == "mistral: HTTP 400"
+        assert excinfo.value.provider_message == "top_p must be 1 when using greedy sampling."
+
+
+def test_the_providers_message_is_none_for_a_5xx_or_a_body_without_one_and_never_holds_the_key(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    cases = [
+        Recorder(_json_reply({"message": "busy"}, status=503)),
+        Recorder(lambda request: httpx.Response(400, text="not json")),
+        Recorder(_json_reply({"message": f"bad key {FAKE_KEY}"}, status=401)),
+    ]
+    messages = []
+    for recorder in cases:
+        with pytest.raises(ChatError) as excinfo:
+            _model(settings, recorder).complete(MESSAGES)
+        messages.append(excinfo.value.provider_message)
+    assert messages == [None, None, "bad key [key removed]"]

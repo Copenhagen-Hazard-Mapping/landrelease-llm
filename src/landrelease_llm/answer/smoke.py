@@ -7,7 +7,8 @@
 
 One fixed prompt without any document text, streamed; prints the model the API reports, the number of characters
 received, the finish reason and the token usage, each "missing" when the API sent none. Run it once per model to
-compare two. `MISTRAL_API_KEY` from the shell, as for every call; nothing is recorded and no database is opened.
+compare two. A request the provider refuses (4xx) prints the provider's own message too. `MISTRAL_API_KEY` from the
+shell, as for every call; nothing is recorded and no database is opened.
 """
 
 import argparse
@@ -70,6 +71,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         run(model, _write)
     except ChatError as error:
         sys.stderr.write(f"failed: {error}\n")
+        if error.provider_message:
+            sys.stderr.write(f"provider's message: {error.provider_message}\n")
         return 1
     finally:
         model.close()

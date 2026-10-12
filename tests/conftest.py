@@ -1,7 +1,8 @@
 # Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
 # SPDX-License-Identifier: Apache-2.0
 
-"""The test database: created in the owner's local test container for the session, then dropped.
+"""The test database: created in the owner's local test container for the session, then dropped. And, for every
+test, the `.env` the chat-model settings read pointed at an absent file, so no test reads the developer's `.env`.
 
 Creating and dropping go through `landrelease_llm.testdb`, whose admin connection issues only
 CREATE DATABASE and DROP DATABASE IF EXISTS … WITH (FORCE). Nothing here starts, stops or rebuilds
@@ -15,11 +16,23 @@ import psycopg
 import pytest
 from alembic.config import Config
 
+from landrelease_llm.answer import llm
 from landrelease_llm.database import TEST_URL_KEY, read_env_file, require_test_url
 from landrelease_llm.testdb import admin_connection as open_admin_connection
 from landrelease_llm.testdb import drop_database, name_of_test_database, recreate_database
 
 REPO = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="session")
+def _absent_env_file(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp("no-env") / ".env"
+
+
+@pytest.fixture(autouse=True)
+def _no_developer_env_for_the_model(monkeypatch: pytest.MonkeyPatch, _absent_env_file: Path) -> None:
+    """`LLM_MODEL` and `LLM_BASE_URL` may come from `.env` (owner, 2026-10-12): never the developer's in a test."""
+    monkeypatch.setattr(llm, "ENV_FILE", _absent_env_file)
 
 
 @pytest.fixture(scope="session")

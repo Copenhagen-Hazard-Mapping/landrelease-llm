@@ -7,12 +7,19 @@ stream.
 One implementation, `OpenAICompatibleChatModel`, speaks OpenAI-compatible chat completions over `httpx`; it serves
 Mistral now and a local server later by the base URL alone. What differs between the two lives in `PROVIDERS`, chosen
 by the base URL's host — an unknown host is refused. Every request carries the model from `LLM_MODEL` (no default, no
-"latest" alias), temperature 0, at most 800 completion tokens, a 10-second connect timeout and a 60-second timeout
-for the reply.
+"latest" alias), temperature 0 with top_p 1, at most 800 completion tokens, a 10-second connect timeout and a 60-second
+timeout for the reply. A model in `REASONING_EFFORT` also gets its `reasoning_effort`; no other model gets one — not a
+setting, so the model ID and the code revision recorded with an answer fix its request completely (owner, 2026-10-12).
+A reply that is reasoning (a `thinking` chunk) rather than answer text is refused; unknown fields of an event are
+ignored.
 
-The key (`MISTRAL_API_KEY`) comes from the process environment only; `.env` holding it is refused. It is sent only as
+`LLM_MODEL` and `LLM_BASE_URL` come from `.env` or the process environment, which wins (owner, 2026-10-12), so one
+`.env` line sets the model for every entry point. The key (`MISTRAL_API_KEY`) comes from the process environment only;
+`.env` holding it is refused. It is sent only as
 the `Authorization` header and appears in no `repr`, exception message or log record: an error carries the HTTP status
-or the class of the transport error, never the response body.
+or the class of the transport error, never the response body. On a 4xx the provider's own message is kept apart, in
+`ChatError.provider_message` with the key removed, for the smoke command to print; it is in no error text and no
+record.
 
 A call that fails before the first token arrives — a connect error or connect timeout, HTTP 429 or a 5xx — is retried
 once, for the live demo (owner, 2026-10-09); never after text has started, and nothing else is retried (a timeout of
@@ -46,12 +53,19 @@ CONNECT_TIMEOUT_S = 10.0  # seconds (owner, 2026-10-09)
 TRUNCATED = "length"  # the finish reason of a reply cut by the token limit
 STREAM_PREFIX = "data: "
 STREAM_END = "[DONE]"
+# The models whose reasoning is switched off (owner, 2026-10-12): mistral-large-4-0 reasons by default and then sends a
+# `thinking` chunk instead of text; mistral-large-2512 refuses the parameter (HTTP 400, "not enabled for this model").
+REASONING_EFFORT: Mapping[str, str] = {"mistral-large-4-0": "none", "mistral-medium-2604": "none"}
+THINKING = "thinking"
+PROVIDER_MESSAGE_CHARS = 500
+KEY_REMOVED = "[key removed]"
 
 
 @dataclass(frozen=True)
 class Provider:
     """What differs between providers. `key_variable` None: the server takes no key. `stream_options` None: usage
-    arrives in the stream's last event without asking (Mistral — unverified until the owner's smoke test)."""
+    arrives in the stream's last event without asking — Mistral, verified for mistral-medium-2604 and
+    mistral-large-2512 (the owner's smoke runs) and mistral-large-4-0 (the owner's curl stream), 2026-10-12."""
 
     name: str
     external: bool
@@ -66,7 +80,10 @@ KEY_VARIABLES = frozenset(p.key_variable for p in PROVIDERS.values() if p.key_va
 
 
 class ChatError(RuntimeError):
-    """A call that did not return a reply; the message names the provider and the status or error class only."""
+    """A call that did not return a reply; the message names the provider and the status or error class only.
+    `provider_message`: on a 4xx, the provider's own message, key removed — never part of the message."""
+
+    provider_message: str | None = None
 
 
 class ChatTimeout(ChatError):
@@ -103,10 +120,15 @@ class Reply:
         return self.finish_reason == TRUNCATED
 
 
-def _refuse_keys_in(env_file: Path) -> None:
-    found = sorted(KEY_VARIABLES & read_env_file(env_file).keys())
+def _refuse_keys_in(env_file: Path, values: Mapping[str, str]) -> None:
+    found = sorted(KEY_VARIABLES & values.keys())
     if found:
         raise ConfigError(f"{env_file} holds {found[0]}; remove it — the key is exported in the shell, never in a file")
+
+
+def _setting(key: str, environ: Mapping[str, str], values: Mapping[str, str]) -> str | None:
+    """The process environment's value, else `.env`'s."""
+    return environ.get(key) or values.get(key)
 
 
 def _provider(base_url: str) -> Provider:
@@ -123,7 +145,7 @@ def _provider(base_url: str) -> Provider:
 def _pinned_model(model: str | None) -> str:
     if not model:
         raise ConfigError(
-            f"{MODEL_KEY} is not set in the process environment; set a dated model ID — there is no default"
+            f"{MODEL_KEY} is not set in .env or in the process environment; set a dated model ID — there is no default"
         )
     if "latest" in model.lower():
         raise ConfigError(f"{MODEL_KEY} '{model}' is an alias; set a dated model ID")
@@ -150,12 +172,16 @@ class ChatSettings:
     connect_timeout_s: float = CONNECT_TIMEOUT_S
 
     @classmethod
-    def from_environment(cls, environ: Mapping[str, str], env_file: Path = ENV_FILE) -> "ChatSettings":
-        """The settings from the process environment `environ`; `env_file` is only checked for a key, never read."""
-        _refuse_keys_in(env_file)
-        base_url = (environ.get(BASE_URL_KEY) or MISTRAL_BASE_URL).rstrip("/")
+    def from_environment(cls, environ: Mapping[str, str], env_file: Path | None = None) -> "ChatSettings":
+        """The settings from the process environment `environ` and `env_file` (default `.env`): model and base URL
+        from either, the process environment winning; the key from `environ` only, refused in `env_file`."""
+        env_file = env_file or ENV_FILE
+        values = read_env_file(env_file)
+        _refuse_keys_in(env_file, values)
+        base_url = (_setting(BASE_URL_KEY, environ, values) or MISTRAL_BASE_URL).rstrip("/")
         provider = _provider(base_url)
-        return cls(base_url, _pinned_model(environ.get(MODEL_KEY)), provider, _api_key(provider, environ))
+        model = _pinned_model(_setting(MODEL_KEY, environ, values))
+        return cls(base_url, model, provider, _api_key(provider, environ))
 
 
 @dataclass
@@ -176,6 +202,8 @@ class _Accumulated:
             return ""
         self.finish = choices[0].get("finish_reason") or self.finish
         piece = choices[0].get("delta", {}).get("content") or ""
+        if not isinstance(piece, str):
+            raise TypeError("content is not text")
         self.pieces.append(piece)
         return piece
 
@@ -220,16 +248,54 @@ class ChatModel(Protocol):
     def stream(self, messages: Sequence[Message]) -> ReplyStream: ...
 
 
+def _is_reasoning(content: object) -> bool:
+    """Content as a list holding a `thinking` chunk: the model reasoned instead of answering."""
+    return isinstance(content, list) and any(
+        isinstance(chunk, Mapping) and chunk.get("type") == THINKING for chunk in content
+    )
+
+
+def _refuse_reasoning(content: object, model: str, provider: str) -> None:
+    if _is_reasoning(content):
+        raise ChatError(f"{provider}: model '{model}' sent reasoning (a thinking chunk) instead of answer text")
+
+
+def _event_content(event: Mapping[str, Any]) -> object:
+    choices = event.get("choices") if isinstance(event, Mapping) else None
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], Mapping):
+        return None
+    delta = choices[0].get("delta")
+    return delta.get("content") if isinstance(delta, Mapping) else None
+
+
+def _provider_message(response: httpx.Response, key: str | None) -> str | None:
+    """The provider's `message` from a JSON error body, key removed and shortened; None without one."""
+    try:
+        payload = json.loads(response.read())
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    message = payload.get("message") if isinstance(payload, Mapping) else None
+    if not isinstance(message, str):
+        return None
+    if key:
+        message = message.replace(key, KEY_REMOVED)
+    return message[:PROVIDER_MESSAGE_CHARS]
+
+
 def _payload(messages: Sequence[Message]) -> list[dict[str, str]]:
     return [{"role": message.role, "content": message.content} for message in messages]
 
 
-def _completion_reply(payload: Mapping[str, Any]) -> Reply:
+def _completion_reply(payload: Mapping[str, Any], provider: str) -> Reply:
     try:
         choice = payload["choices"][0]
         usage = payload.get("usage") or {}
         tokens = usage.get("prompt_tokens"), usage.get("completion_tokens")
-        return Reply(choice["message"]["content"], payload["model"], *tokens, choice.get("finish_reason"))
+        content = choice["message"]["content"]
+        _refuse_reasoning(content, payload["model"], provider)
+        if not isinstance(content, str):
+            raise TypeError("content is not text")
+        return Reply(content, payload["model"], *tokens, choice.get("finish_reason"))
     except (AttributeError, IndexError, KeyError, TypeError) as exc:
         raise ChatError(f"unexpected reply shape: {type(exc).__name__}") from exc
 
@@ -269,7 +335,10 @@ class OpenAICompatibleChatModel:
 
     def _body(self, messages: Sequence[Message]) -> dict[str, Any]:
         model, max_tokens = self.settings.model, self.settings.max_tokens
-        return {"model": model, "messages": _payload(messages), "temperature": 0, "max_tokens": max_tokens}
+        body = {"model": model, "messages": _payload(messages), "temperature": 0, "top_p": 1, "max_tokens": max_tokens}
+        if model in REASONING_EFFORT:
+            body["reasoning_effort"] = REASONING_EFFORT[model]
+        return body
 
     @contextmanager
     def _errors(self) -> Iterator[None]:
@@ -291,7 +360,10 @@ class OpenAICompatibleChatModel:
         if status == httpx.codes.TOO_MANY_REQUESTS or status >= httpx.codes.INTERNAL_SERVER_ERROR:
             raise ChatUnavailable(f"{self.settings.provider.name}: HTTP {status}")
         if status != httpx.codes.OK:
-            raise ChatError(f"{self.settings.provider.name}: HTTP {status}")
+            error = ChatError(f"{self.settings.provider.name}: HTTP {status}")
+            if httpx.codes.is_client_error(status):
+                error.provider_message = _provider_message(response, self.settings.api_key)
+            raise error
 
     def complete(self, messages: Sequence[Message]) -> Reply:
         """The whole reply; retried once if no reply was begun."""
@@ -309,7 +381,7 @@ class OpenAICompatibleChatModel:
             payload = response.json()
         except json.JSONDecodeError as exc:
             raise ChatError(f"{self.settings.provider.name}: the reply is not JSON") from exc
-        reply = _completion_reply(payload)
+        reply = _completion_reply(payload, self.settings.provider.name)
         logger.debug("chat reply: %s, %s + %s tokens", reply.model, reply.prompt_tokens, reply.completion_tokens)
         return reply
 
@@ -336,7 +408,10 @@ class OpenAICompatibleChatModel:
     def _events_once(self, body: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
         with self._errors(), self._client.stream("POST", "/chat/completions", json=body) as response:
             self._check(response)
-            yield from _stream_events(response.iter_lines())
+            for event in _stream_events(response.iter_lines()):
+                model = (event.get("model") if isinstance(event, Mapping) else None) or self.settings.model
+                _refuse_reasoning(_event_content(event), model, self.settings.provider.name)
+                yield event
 
 
 class FakeChatModel:
