@@ -109,6 +109,7 @@ def test_the_interface_sets_the_hub_offline_before_it_loads_the_model(monkeypatc
     monkeypatch.setattr(database, "read_env_file", lambda: {"UI_DATABASE_URL": "postgresql://u@[::1]:5433/x_test"})
     monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: contextlib.nullcontext(None))
     monkeypatch.setattr(answer, "document_types", lambda conn, allowed: {})
+    monkeypatch.setattr(answer, "sendable_documents", lambda conn, allowed: [])
     monkeypatch.setattr(embed, "load_query_encoder", _loader)
     st.cache_resource.clear()
     page = AppTest.from_file(str(APP), default_timeout=30).run()

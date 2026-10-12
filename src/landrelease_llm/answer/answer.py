@@ -97,6 +97,16 @@ def document_types(conn: psycopg.Connection, allowed: Sequence[str]) -> dict[str
     return dict(rows.fetchall())
 
 
+def sendable_documents(conn: psycopg.Connection, allowed: Sequence[str]) -> list[tuple[str, str]]:
+    """The documents the provider may be sent, title and document-type label, by title; for the sidebar."""
+    rows = conn.execute(
+        "SELECT coalesce(d.title, d.source_uri) AS title, coalesce(c.pref_label_en, d.doc_type) FROM rag.document d "
+        "LEFT JOIN ontology.concept c ON c.id = d.doc_type WHERE d.sensitivity = ANY(%s) ORDER BY title, d.id",
+        [list(allowed)],
+    )
+    return [(title, label) for title, label in rows.fetchall()]
+
+
 def _search(
     conn: psycopg.Connection,
     question: str,

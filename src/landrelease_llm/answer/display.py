@@ -6,14 +6,22 @@
 Q4 (owner, 2026-10-12): sources are `[n]`, as the answer cites them; a note marker in a source's text is shown as
 `(note 38)`, only in a document with notes (its `attrs` record note markers, which only a document whose rule has
 notes can have), found with the ingestion's own pattern (`prose.markers.MARKER`). Bracketed numbers in other
-documents stay as they are; the stored text keeps ` [38]`. Pure functions: no database, no Streamlit.
+documents stay as they are; the stored text keeps ` [38]`. Symbol-font list marks show as `•`, as they are sent.
+Pure functions: no database, no Streamlit.
 """
 
 import re
 
 from landrelease_llm.answer.answer import DENSE
 from landrelease_llm.answer.llm import Reply
-from landrelease_llm.answer.prompt import FLAG_NO_CITATION, FLAG_OUTSIDE, FLAG_TRUNCATED, Assessment, Source
+from landrelease_llm.answer.prompt import (
+    FLAG_NO_CITATION,
+    FLAG_OUTSIDE,
+    FLAG_TRUNCATED,
+    Assessment,
+    Source,
+    readable,
+)
 from landrelease_llm.answer.smoke import MISSING
 from landrelease_llm.prose.markers import MARKER
 from landrelease_llm.retrieval.ask import SNIPPET
@@ -37,8 +45,9 @@ def _note(marker: re.Match[str]) -> str:
 
 
 def shown_text(source: Source) -> str:
-    """The source's text as shown: note markers as `(note n)` in a document with notes, else unchanged."""
-    content = source.view.content
+    """The source's text as shown: symbol-font list marks as bullets (`prompt.SYMBOL_MARKS`), as sent to the model;
+    note markers as `(note n)` in a document with notes."""
+    content = readable(source.view.content)
     return MARKER.sub(_note, content) if source.notes else content
 
 

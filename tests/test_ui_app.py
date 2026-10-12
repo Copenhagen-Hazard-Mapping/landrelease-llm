@@ -39,9 +39,13 @@ ENVIRON = {
     "MISTRAL_API_KEY": "sk-FAKE-ui",
 }
 TYPES = {"vocab-document-type:report": "report", "vocab-document-type:standard": "standard"}
+DOCUMENTS = [("REMOVED", "report"), ("IMAS 07.11 Land release", "standard")]
 SOURCES = (
     Source(1, 0.03, ChunkView(2, "Title p1", ("A", "B"), 4, 5, "Cancellation applies [38] to land."), "public", True),
     Source(2, 0.02, ChunkView(1, "Title p2", (), None, None, "Costs were $5 and <b>high</b>."), "public"),
+    Source(
+        3, 0.025, ChunkView(5, "Title p3", ("11.1",), 9, 9, "Steps:\n1) survey\n2) *clear* \uf02d # done"), "public"
+    ),
 )
 NOT_IN = "The sources provided do not contain the answer to this question."
 
@@ -53,6 +57,7 @@ class Stack:
         self.model: Any = FakeChatModel(["Cancellation ", "applies [1]."], model="m-2506")
         self.prepared: list[tuple[str, str, list[str]]] = []
         self.allowed: list[list[str]] = []
+        self.documents = DOCUMENTS
         self.recorded: list[tuple[str, Any, Any, int]] = []
         self.loads = 0
 
@@ -65,6 +70,10 @@ class Stack:
     def document_types(self, conn: object, allowed: list[str]) -> dict[str, str]:
         self.allowed.append(list(allowed))
         return TYPES
+
+    def sendable_documents(self, conn: object, allowed: list[str]) -> list[tuple[str, str]]:
+        self.allowed.append(list(allowed))
+        return self.documents
 
     def record_answer(self, conn: object, context: Any, answered: Any, latency_ms: int) -> int:
         self.recorded.append(("answer", context, answered, latency_ms))
@@ -88,6 +97,7 @@ def stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[Stack]:
     monkeypatch.setattr(database, "read_env_file", lambda: {"UI_DATABASE_URL": UI_URL})
     monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: contextlib.nullcontext(None))
     monkeypatch.setattr(answer, "document_types", fakes.document_types)
+    monkeypatch.setattr(answer, "sendable_documents", fakes.sendable_documents)
     monkeypatch.setattr(answer, "prepare", fakes.prepare)
     monkeypatch.setattr(record, "record_answer", fakes.record_answer)
     monkeypatch.setattr(record, "record_failure", fakes.record_failure)
@@ -110,7 +120,37 @@ def _markdown(page: AppTest) -> list[str]:
     return [element.value for element in page.markdown]
 
 
+def _html(elements: Any) -> list[str]:
+    return [element.proto.body for element in elements.get("html")]
+
+
 # Starting
+
+
+def test_the_page_is_the_landrelease_assistant_with_one_line_beneath(stack: Stack) -> None:
+    page = _page()
+    assert app.TITLE == "LandRelease Assistant"
+    assert page.title[0].value == "LandRelease Assistant"
+    assert page.markdown[0].value == (
+        "Answers only from the documents listed in the sidebar, each statement with its source."
+    )
+
+
+def test_the_sidebar_lists_the_documents_the_model_may_be_sent_and_the_filter_says_empty_is_all(stack: Stack) -> None:
+    page = _page()
+    assert page.sidebar.multiselect[0].label == "Document types (empty: all)"
+    assert _html(page.sidebar) == ["<ul><li>REMOVED</li><li>IMAS 07.11 Land release</li></ul>"]
+
+
+def test_beyond_ten_documents_the_sidebar_counts_them_per_type(stack: Stack) -> None:
+    stack.documents = [(f"Report {i}", "report") for i in range(9)] + [("A & B", "standard"), ("C", "standard")]
+    assert _html(_page().sidebar) == ["<ul><li>report: 9 documents</li><li>standard: 2 documents</li></ul>"]
+    assert app.documents_summary([("T", "report")] * 10) == ["T"] * 10
+    assert app.documents_summary([("T", "report")] * 11) == ["report: 11 documents"]
+    assert app.documents_summary([("T1", "report"), ("T2", "standard")] * 5 + [("T3", "standard")]) == [
+        "report: 5 documents",
+        "standard: 6 documents",
+    ]
 
 
 def test_without_a_code_revision_the_page_does_not_start_and_loads_no_model(
@@ -142,7 +182,7 @@ def test_the_sidebar_offers_the_languages_of_the_answer_rules_and_the_sendable_d
     assert page.exception == []
     assert page.sidebar.selectbox[0].options == ["English", "Arabic"]
     assert page.sidebar.multiselect[0].options == ["report", "standard"]
-    assert stack.allowed == [["public"]]  # an external provider: public only (Q8)
+    assert stack.allowed == [["public"], ["public"]]  # an external provider: public only (Q8), filter and list
     assert "code abc1234-dirty" in page.sidebar.caption[0].value
     assert stack.loads == 0  # the embedding model loads with the first question, not with the page
 
@@ -160,6 +200,7 @@ def test_a_question_is_answered_and_shown_with_its_sources_below_and_recorded(st
     assert [expander.label for expander in page.expander] == [
         "[1] Title p1 · A > B · pages 4–5",
         "[2] Title p2 · no heading · pages unknown",
+        "[3] Title p3 · 11.1 · page 9",
     ]
     assert page.caption[0].value == "Retrieval: RRF over BM25 and dense"
     assert page.caption[1].value == "Tokens: prompt 0, completion 0 · recorded as answer 31"
@@ -169,9 +210,18 @@ def test_a_question_is_answered_and_shown_with_its_sources_below_and_recorded(st
 
 
 def test_source_text_shows_note_markers_as_notes_only_where_the_document_has_notes(stack: Stack) -> None:
-    markdown = _markdown(_ask(_page(), "What is cancellation?"))
-    assert app.shown("Cancellation applies (note 38) to land.") in markdown
-    assert app.shown("Costs were $5 and <b>high</b>.") in markdown
+    bodies = _html(_ask(_page(), "What is cancellation?"))
+    assert app.literal("Cancellation applies (note 38) to land.") in bodies
+    assert app.literal("Costs were $5 and <b>high</b>.") in bodies
+
+
+def test_source_text_is_shown_as_stored_without_markdown_line_breaks_kept_list_marks_as_bullets(stack: Stack) -> None:
+    """Owner, 2026-10-12 (5b, items 8 and 9): `1)` stays `1)`, `*clear*` and `#` stay; U+F02D shows as `•`."""
+    bodies = _html(_ask(_page(), "What is cancellation?"))
+    style = app.SOURCE_STYLE
+    assert f'<div dir="auto" style="{style}">Steps:\n1) survey\n2) *clear* • # done</div>' in bodies
+    assert app.literal("a <b> & $5") == f'<div dir="auto" style="{style}">a &lt;b&gt; &amp; $5</div>'
+    assert style == "white-space: pre-wrap; font-family: inherit"
 
 
 def test_an_arabic_question_is_searched_dense_only_and_shown_with_its_direction_from_its_text(stack: Stack) -> None:
@@ -181,6 +231,17 @@ def test_an_arabic_question_is_searched_dense_only_and_shown_with_its_direction_
     assert stack.prepared == [("ما هو الإلغاء؟", "ar", [])]
     assert page.info[0].value == "Retrieval: dense only — the corpus holds no chunks in the question's language"
     assert '<div dir="auto">\n\nما هو الإلغاء؟\n\n</div>' in _markdown(page)
+
+
+def test_an_arabic_answer_is_shown_right_to_left_as_a_whole_and_an_english_one_by_its_text(stack: Stack) -> None:
+    """Owner, 2026-10-12 (5b, item 7): bullets, items and paragraphs in one direction; from the answer rules."""
+    stack.model = FakeChatModel(["- الإلغاء [1]"])
+    page = _page()
+    page.sidebar.selectbox[0].set_value("ar").run()
+    assert '<div dir="rtl">\n\n- الإلغاء [1]\n\n</div>' in _markdown(_ask(page, "ما هو الإلغاء؟"))
+    stack.model = FakeChatModel(["- Cancellation [1]"])
+    st.cache_resource.clear()  # the page keeps one chat model per process
+    assert '<div dir="auto">\n\n- Cancellation [1]\n\n</div>' in _markdown(_ask(_page(), "What is it?"))
 
 
 def test_the_document_types_chosen_go_to_retrieval_and_to_the_record(stack: Stack) -> None:
@@ -269,9 +330,10 @@ def test_streamlit_started_from_the_repository_binds_to_loopback_headless_withou
     code = (
         "from streamlit import config; config.get_config_options(force_reparse=True); "
         "print(config.get_option('server.address'), config.get_option('server.headless'), "
-        "config.get_option('browser.gatherUsageStats'))"
+        "config.get_option('browser.gatherUsageStats'), config.get_option('server.fileWatcherType'), "
+        "config.get_option('client.toolbarMode'))"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60, check=True
     )
-    assert result.stdout.split() == ["127.0.0.1", "True", "False"]
+    assert result.stdout.split() == ["127.0.0.1", "True", "False", "none", "minimal"]

@@ -4,6 +4,13 @@
 [server]
 address = "127.0.0.1"
 headless = true
+# No file watcher (owner, 2026-10-12): neither the demo nor the server reloads code, and its scan of
+# transformers filled the terminal with tracebacks.
+fileWatcherType = "none"
 
 [browser]
 gatherUsageStats = false
+
+[client]
+# No "Deploy" button and no developer menu (owner, 2026-10-12).
+toolbarMode = "minimal"

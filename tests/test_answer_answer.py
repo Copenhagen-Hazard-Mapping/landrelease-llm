@@ -192,7 +192,7 @@ def test_an_arabic_question_over_an_english_corpus_is_searched_dense_only_and_an
     assert prepared.method == "dense"
     assert _names(prepared) == ["public-near", "public-far"]
     assert prepared.not_in_sources == "ليس في المصادر."
-    assert prepared.messages[0].content.endswith("Write the answer in Arabic.")
+    assert "Write the whole answer in Arabic, translating" in prepared.messages[0].content
 
 
 @pytest.mark.db
@@ -229,3 +229,13 @@ def test_the_document_types_offered_are_those_of_the_documents_the_provider_may_
         ("vocab-document-type:report", "report"),
         ("vocab-document-type:standard", "standard"),
     ]
+
+
+@pytest.mark.db
+def test_the_documents_listed_are_those_the_provider_may_be_sent_with_their_type(corpus: str) -> None:
+    """Owner, 2026-10-12 (5b): the sidebar's list, by the same rule as the document-type filter."""
+    with psycopg.connect(corpus, connect_timeout=5) as conn:
+        external = answer.sendable_documents(conn, ["public"])
+        local = answer.sendable_documents(conn, ["public", "internal"])
+    assert external == [("Title p1", "report")]
+    assert local == [("Title i1", "report"), ("Title p1", "report")]

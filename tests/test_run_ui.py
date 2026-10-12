@@ -95,10 +95,13 @@ def test_without_a_revision_from_git_nothing_starts(layout: Path) -> None:
 
 
 def test_the_repository_configuration_binds_to_loopback_headless_without_usage_statistics() -> None:
+    """And (owner, 2026-10-12, 5b) no file watcher — its scan of transformers filled the terminal with tracebacks —
+    and no developer menu or "Deploy" button; both option names and values as `streamlit config show` documents."""
     config = tomllib.loads((REPO / ".streamlit" / "config.toml").read_text())
     assert config == {
-        "server": {"address": "127.0.0.1", "headless": True},
+        "server": {"address": "127.0.0.1", "headless": True, "fileWatcherType": "none"},
         "browser": {"gatherUsageStats": False},
+        "client": {"toolbarMode": "minimal"},
     }
     known = streamlit.config.get_config_options()
     assert all(f"{section}.{name}" in known for section, names in config.items() for name in names)

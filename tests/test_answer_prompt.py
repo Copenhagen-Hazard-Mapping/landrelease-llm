@@ -54,9 +54,15 @@ def test_the_messages_are_exactly_the_instructions_and_the_numbered_sources_with
             "nothing else; add nothing from your own knowledge.\n"
             "Cite the source of every statement with its number in square brackets, such as [2], or [1][3] for "
             "several. Cite only the numbers of the sources given.\n"
-            "If the sources do not contain the answer, reply with exactly this sentence and nothing else:\n"
+            "If the sources answer only part of the question, answer that part and say in one sentence what the "
+            "sources leave open.\n"
+            "If the sources do not contain the answer at all, reply with exactly this sentence and nothing else:\n"
             "Not in the sources.\n"
-            "Write the answer in English.",
+            "Write the whole answer in English, translating the wording of the sources where it is in another "
+            "language; write no words of another language, except that a defined term may be followed once by the "
+            "source's own term in parentheses. Names stay as the source writes them: places and people, "
+            "abbreviations and acronyms (such as IMAS, NMAA, SHA, CHA, EO), device designations (such as PMN, VS-50, "
+            "Valmara 69) and document titles; masked names such as [PERSON-20] stay exactly as they are.",
         ),
         Message(
             "user",
@@ -77,7 +83,38 @@ def test_note_markers_are_removed_from_the_text_sent() -> None:
 
 def test_the_answer_language_and_its_sentence_follow_the_question_language() -> None:
     system = prompt.build_messages("ما هو الإلغاء؟", "ar", SOURCES, RULES)[0].content
-    assert system.endswith("ليس في المصادر.\nWrite the answer in Arabic.")
+    assert system.endswith(
+        "ليس في المصادر.\nWrite the whole answer in Arabic, translating the wording of the sources where it is in "
+        "another language; write no words of another language, except that a defined term may be followed once by "
+        "the source's own term in parentheses. Names stay as the source writes them: places and people, "
+        "abbreviations and acronyms (such as IMAS, NMAA, SHA, CHA, EO), device designations (such as PMN, VS-50, "
+        "Valmara 69) and document titles; masked names such as [PERSON-20] stay exactly as they are."
+    )
+
+
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_the_instruction_line_stands_directly_before_the_fixed_sentence_in_every_committed_language(lang: str) -> None:
+    """Owner, 2026-10-12: the fixed sentence never stands on its own in the system message."""
+    rules = prompt.load_answer_rules()
+    lines = prompt.build_messages("Q?", lang, [], rules)[0].content.split("\n")
+    sentence = rules["languages"][lang]["not_in_sources"]
+    assert lines[lines.index(sentence) - 1] == (
+        "If the sources do not contain the answer at all, reply with exactly this sentence and nothing else:"
+    )
+
+
+def test_the_prompt_version_names_the_instructions_of_2026_10_12() -> None:
+    """Owner, 2026-10-12 (5b, items 6 and 9): the whole answer in the question's language; list marks readable."""
+    assert prompt.PROMPT_VERSION == "2026-10-12.1"
+
+
+def test_symbol_font_list_marks_are_sent_as_bullets_and_other_private_use_characters_unchanged() -> None:
+    """U+F02D and U+F0B7: list marks of a symbol font in the PDF (IMAS 07.11), shown as empty boxes otherwise."""
+    assert prompt.SYMBOL_MARKS == {"\uf02d": "•", "\uf0b7": "•"}
+    source = _source(1, "Steps:\n\uf02d survey\n\uf0b7 clearance\n\ue000 other")
+    user = prompt.build_messages("Q?", "en", [source], RULES)[1].content
+    assert "Steps:\n• survey\n• clearance\n\ue000 other" in user
+    assert source.view.content == "Steps:\n\uf02d survey\n\uf0b7 clearance\n\ue000 other"
 
 
 def test_a_language_without_rules_is_refused_naming_it_and_the_known_ones() -> None:

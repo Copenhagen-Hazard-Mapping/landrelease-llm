@@ -8,6 +8,7 @@
     },
     "ar": {
       "name": "Arabic",
+      "direction": "rtl",
       "not_in_sources": "لا تتضمن المصادر المقدمة إجابة عن هذا السؤال."
     }
   }

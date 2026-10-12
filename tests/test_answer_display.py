@@ -50,3 +50,11 @@ def test_the_labels_name_the_retrieval_the_flags_the_state_and_the_tokens() -> N
     assert display.retrieval_label("rrf") == "RRF over BM25 and dense"
     assert display.flags_label(answered.assessment) == "citation outside the set (5); cut by the token limit"
     assert display.tokens_label(answered.reply) == "prompt missing, completion 4"
+
+
+def test_symbol_font_list_marks_are_shown_as_bullets_in_every_document() -> None:
+    """Owner, 2026-10-12: the same table as the text sent (`prompt.SYMBOL_MARKS`); the stored text unchanged."""
+    content = "Steps:\n\uf02d survey [3]\n\uf0b7 clearance\n\ue000"
+    assert display.shown_text(_source(content, notes=False)) == "Steps:\n• survey [3]\n• clearance\n\ue000"
+    assert display.shown_text(_source(content, notes=True)) == "Steps:\n• survey (note 3)\n• clearance\n\ue000"
+    assert display.excerpt(_source(content, notes=False)).startswith("Steps: • survey")
