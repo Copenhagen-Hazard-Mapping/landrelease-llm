@@ -25,8 +25,21 @@ from psycopg.types.json import Jsonb
 from landrelease_llm.answer.answer import Answered, Prepared, sendable_sensitivity
 from landrelease_llm.answer.llm import ChatError, ChatSettings
 from landrelease_llm.answer.prompt import PROMPT_VERSION, Source
+from landrelease_llm.database import ConfigError
 
 RETRIEVAL_KEYS = ("depth", "rrf_k", "fused_depth", "embedding_model_id")
+CODE_REVISION_KEY = "LANDRELEASE_CODE_REVISION"
+
+
+def code_revision(given: str | None, environ: Mapping[str, str]) -> str:
+    """The code revision answers are recorded with: `given` (`--code-revision`), else `LANDRELEASE_CODE_REVISION`
+    from the process environment (owner, 2026-10-12); refused when neither is set."""
+    revision = given or environ.get(CODE_REVISION_KEY)
+    if not revision:
+        raise ConfigError(
+            f"no code revision: pass --code-revision or set {CODE_REVISION_KEY} (scripts/run_ui.sh sets it from git)"
+        )
+    return revision
 
 
 @dataclass(frozen=True)

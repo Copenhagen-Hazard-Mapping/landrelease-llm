@@ -1,0 +1,9 @@
+# The answer interface's Streamlit configuration (Gate 1, owner, 2026-10-08), read from the repository root, where
+# scripts/run_ui.sh starts Streamlit. Loopback only: reached through an SSH tunnel, no public port.
+
+[server]
+address = "127.0.0.1"
+headless = true
+
+[browser]
+gatherUsageStats = false

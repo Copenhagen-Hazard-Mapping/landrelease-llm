@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from landrelease_llm.answer import terminal
 from landrelease_llm.prose import embed, ingest
 from landrelease_llm.retrieval import ask, evaluate, grade
 
@@ -78,6 +79,20 @@ def test_the_single_question_command_sets_the_hub_offline_before_it_loads_the_mo
     assert SEEN == ["1"]
 
 
+def test_the_terminal_answer_sets_the_hub_offline_before_it_loads_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`ask --answer` (Gate 1): the code revision and the model settings are checked first, then the model loads."""
+    _no_env(monkeypatch, terminal)
+    monkeypatch.setenv("LANDRELEASE_CODE_REVISION", "abc1234")
+    monkeypatch.setenv("LLM_MODEL", "m-2506")
+    monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-hub")
+    monkeypatch.setattr(embed, "load_query_encoder", _loader)
+
+    with pytest.raises(Loaded):
+        ask.main(["Who is a victim?", "--lang", "en", "--answer"])
+
+    assert SEEN == ["1"]
+
+
 def test_the_evaluation_sets_the_hub_offline_before_it_loads_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
     _no_env(monkeypatch, evaluate)
     monkeypatch.setattr(embed, "load_query_encoder", _loader)
@@ -123,6 +138,7 @@ HUB_LIBRARIES = ("huggingface_hub", "transformers", "sentence_transformers")
         "landrelease_llm.retrieval.ask",
         "landrelease_llm.retrieval.evaluate",
         "landrelease_llm.retrieval.grade",
+        "landrelease_llm.answer.terminal",
     ],
 )
 def test_importing_a_command_loads_no_hub_library_before_its_main_runs(module: str) -> None:

@@ -5,10 +5,15 @@
 
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.retrieval.ask "<question>" \\
         --lang <code> [--method bm25|dense|rrf] [--k 10] [--doc-type <concept ID>])
+    (cd landrelease-llm && .venv/bin/python -m landrelease_llm.retrieval.ask "<question>" \\
+        --lang <code> --answer [--doc-type <concept ID>] [--code-revision <sha>])
 
 One question against the development database, with the committed defaults; prints rank, score, document,
 heading path, pages and the first 200 characters of each chunk. Nothing is stored. The language has no
 default: language codes are parameters, never constants.
+
+`--answer` (Gate 1) answers the question with the chat model instead, as the interface does, and records it
+(`answer.terminal`); it retrieves as the interface does, so `--method` and `--k` do not go with it.
 """
 
 import argparse
@@ -59,10 +64,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Try one question against the development database (owner only).")
     parser.add_argument("question")
     parser.add_argument("--lang", required=True, help="the question's language code, for BM25")
-    parser.add_argument("--method", choices=defaults["methods"], default="rrf")
-    parser.add_argument("--k", type=int, default=10)
+    parser.add_argument("--method", choices=defaults["methods"], help="default rrf")
+    parser.add_argument("--k", type=int, help="default 10")
     parser.add_argument("--doc-type", action="append", default=[], help="a document-type concept ID; repeatable")
+    parser.add_argument("--answer", action="store_true", help="answer with the chat model and record it (Gate 1)")
+    parser.add_argument("--code-revision", help="with --answer; else LANDRELEASE_CODE_REVISION")
     args = parser.parse_args(argv)
+    if args.answer:
+        if args.method is not None or args.k is not None:
+            parser.error("--answer retrieves as the interface does; --method and --k do not go with it")
+        from landrelease_llm.answer import terminal
+
+        return terminal.main(args.question, args.lang, args.doc_type, args.code_revision)
+    if args.code_revision is not None:
+        parser.error("--code-revision goes with --answer only")
+    method = "rrf" if args.method is None else args.method
+    k = 10 if args.k is None else args.k
     from landrelease_llm.prose.embed import QUIET_LOGGERS, load_query_encoder  # BGE-M3: the `embeddings` extra
 
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
@@ -70,8 +87,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     url, encode = require_dev_url(read_env_file()), load_query_encoder()
     with psycopg.connect(url, connect_timeout=5) as conn:
-        rows = ask(conn, args.question, args.lang, encode(args.question), defaults, args.method, args.k, args.doc_type)
-    sys.stdout.write(f"{args.method}, top {args.k}: {len(rows)} chunks\n")
+        rows = ask(conn, args.question, args.lang, encode(args.question), defaults, method, k, args.doc_type)
+    sys.stdout.write(f"{method}, top {k}: {len(rows)} chunks\n")
     for rank, (hit, view) in enumerate(rows, start=1):
         sys.stdout.write(format_row(rank, hit, view) + "\n")
     return 0
