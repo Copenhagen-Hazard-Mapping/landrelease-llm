@@ -79,6 +79,14 @@ def test_the_report_names_the_retrieval_the_flags_the_tokens_the_sources_and_the
     ]
 
 
+def test_a_note_marker_in_a_document_with_notes_is_shown_as_a_note_in_the_source_line() -> None:
+    """Q4 (owner, 2026-10-12): `(note 38)`, so it cannot be read as source 38; the stored text keeps ` [38]`."""
+    noted = Source(n=1, score=0.03, view=SOURCES[0].view, sensitivity="public", notes=True)
+    prepared = Prepared("What is cancellation?", "en", "rrf", (noted,), MESSAGES, "Not in the sources.")
+    lines = terminal.report(finish(prepared, Reply("Cancellation [1].", "m-2506", 1, 1, "stop")), 21)
+    assert lines[4] == "[1] Title p1 | A > B | pages 4–5 | Cancellation applies (note 38) to land."
+
+
 def test_a_dense_only_search_every_flag_and_missing_tokens_are_reported() -> None:
     answered = _answered("Cancellation [9] is", finish_reason="length", method="dense", tokens=(None, None))
     assert terminal.report(answered, 18)[:3] == [

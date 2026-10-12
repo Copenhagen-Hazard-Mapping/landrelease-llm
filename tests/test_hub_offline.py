@@ -9,17 +9,23 @@ and then stopping the command. Since `huggingface_hub` reads the variable when i
 each command module in a fresh interpreter and finds none of the three libraries loaded. No model, no database.
 """
 
+import contextlib
 import os
 import subprocess
 import sys
 from pathlib import Path
 
+import psycopg
 import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
 
-from landrelease_llm.answer import terminal
+from landrelease_llm import database
+from landrelease_llm.answer import answer, terminal
 from landrelease_llm.prose import embed, ingest
 from landrelease_llm.retrieval import ask, evaluate, grade
 
+APP = Path(__file__).resolve().parents[1] / "src" / "landrelease_llm" / "ui" / "app.py"
 SEEN: list[str | None] = []
 
 
@@ -93,6 +99,26 @@ def test_the_terminal_answer_sets_the_hub_offline_before_it_loads_the_model(monk
     assert SEEN == ["1"]
 
 
+def test_the_interface_sets_the_hub_offline_before_it_loads_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The interface (Gate 1, VA.10), run with Streamlit's test runner up to the first question's model load."""
+    monkeypatch.setenv("HF_HUB_OFFLINE", "unset below")  # so that monkeypatch removes what the page sets
+    monkeypatch.delenv("HF_HUB_OFFLINE")
+    monkeypatch.setenv("LANDRELEASE_CODE_REVISION", "abc1234")
+    monkeypatch.setenv("LLM_MODEL", "m-2506")
+    monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-hub")
+    monkeypatch.setattr(database, "read_env_file", lambda: {"UI_DATABASE_URL": "postgresql://u@[::1]:5433/x_test"})
+    monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: contextlib.nullcontext(None))
+    monkeypatch.setattr(answer, "document_types", lambda conn, allowed: {})
+    monkeypatch.setattr(embed, "load_query_encoder", _loader)
+    st.cache_resource.clear()
+    page = AppTest.from_file(str(APP), default_timeout=30).run()
+
+    page.chat_input[0].set_value("Who is a victim?").run()
+
+    assert SEEN == ["1"]
+    assert len(page.exception) == 1  # the stand-in's `Loaded`: the page got as far as loading the model
+
+
 def test_the_evaluation_sets_the_hub_offline_before_it_loads_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
     _no_env(monkeypatch, evaluate)
     monkeypatch.setattr(embed, "load_query_encoder", _loader)
@@ -139,6 +165,7 @@ HUB_LIBRARIES = ("huggingface_hub", "transformers", "sentence_transformers")
         "landrelease_llm.retrieval.evaluate",
         "landrelease_llm.retrieval.grade",
         "landrelease_llm.answer.terminal",
+        "landrelease_llm.ui.app",
     ],
 )
 def test_importing_a_command_loads_no_hub_library_before_its_main_runs(module: str) -> None:

@@ -1,0 +1,277 @@
+# Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+"""The answer interface, `ui/app.py` (Gate 1, VA.9), run with Streamlit's own test runner (`streamlit.testing`).
+
+No server, no browser, no database, no model: the database URL, the connection, the document types, retrieval, the
+record, the chat model and the embedding model are stand-ins, set on the modules the page imports them from. What the
+page does with them is tested here; retrieval, prompt, model and record are tested in groups 1–4. How the page looks
+in a browser — Arabic right to left among them — is the owner's run.
+"""
+
+import contextlib
+import subprocess
+import sys
+from collections.abc import Iterator, Mapping
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+from landrelease_llm import database
+from landrelease_llm.answer import answer, llm, record
+from landrelease_llm.answer.llm import ChatUnavailable, FakeChatModel, Message, ReplyStream
+from landrelease_llm.answer.prompt import Source
+from landrelease_llm.prose import embed
+from landrelease_llm.retrieval.grade import ChunkView
+from landrelease_llm.ui import app
+
+REPO = Path(__file__).resolve().parents[1]
+APP = REPO / "src" / "landrelease_llm" / "ui" / "app.py"
+UI_URL = "postgresql://landrelease_llm_ui@127.0.0.1:5433/landrelease_llm_dev"
+ENVIRON = {
+    "LANDRELEASE_CODE_REVISION": "abc1234-dirty",
+    "LLM_BASE_URL": "https://api.mistral.ai/v1",
+    "LLM_MODEL": "m-2506",
+    "MISTRAL_API_KEY": "sk-FAKE-ui",
+}
+TYPES = {"vocab-document-type:report": "report", "vocab-document-type:standard": "standard"}
+SOURCES = (
+    Source(1, 0.03, ChunkView(2, "Title p1", ("A", "B"), 4, 5, "Cancellation applies [38] to land."), "public", True),
+    Source(2, 0.02, ChunkView(1, "Title p2", (), None, None, "Costs were $5 and <b>high</b>."), "public"),
+)
+NOT_IN = "The sources provided do not contain the answer to this question."
+
+
+class Stack:
+    """The stand-ins, and what the page handed them."""
+
+    def __init__(self) -> None:
+        self.model: Any = FakeChatModel(["Cancellation ", "applies [1]."], model="m-2506")
+        self.prepared: list[tuple[str, str, list[str]]] = []
+        self.allowed: list[list[str]] = []
+        self.recorded: list[tuple[str, Any, Any, int]] = []
+        self.loads = 0
+
+    def prepare(self, conn: object, question: str, lang: str, vector: object, provider: object, *rest: Any) -> Any:
+        doc_types = list(rest[2])
+        self.prepared.append((question, lang, doc_types))
+        method = answer.FUSED if lang == "en" else answer.DENSE
+        return answer.Prepared(question, lang, method, SOURCES, (Message("user", question),), NOT_IN)
+
+    def document_types(self, conn: object, allowed: list[str]) -> dict[str, str]:
+        self.allowed.append(list(allowed))
+        return TYPES
+
+    def record_answer(self, conn: object, context: Any, answered: Any, latency_ms: int) -> int:
+        self.recorded.append(("answer", context, answered, latency_ms))
+        return 31
+
+    def record_failure(self, conn: object, context: Any, prepared: Any, error: Exception, latency_ms: int) -> int:
+        self.recorded.append(("failure", context, type(error).__name__, latency_ms))
+        return 32
+
+    def encoder(self) -> Any:
+        self.loads += 1
+        return lambda text: [0.0]
+
+
+@pytest.fixture
+def stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[Stack]:
+    fakes = Stack()
+    for key, value in ENVIRON.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")  # the page sets a default; monkeypatch restores the environment
+    monkeypatch.setattr(database, "read_env_file", lambda: {"UI_DATABASE_URL": UI_URL})
+    monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: contextlib.nullcontext(None))
+    monkeypatch.setattr(answer, "document_types", fakes.document_types)
+    monkeypatch.setattr(answer, "prepare", fakes.prepare)
+    monkeypatch.setattr(record, "record_answer", fakes.record_answer)
+    monkeypatch.setattr(record, "record_failure", fakes.record_failure)
+    monkeypatch.setattr(llm, "OpenAICompatibleChatModel", lambda settings: fakes.model)
+    monkeypatch.setattr(embed, "load_query_encoder", fakes.encoder)
+    st.cache_resource.clear()
+    yield fakes
+    st.cache_resource.clear()
+
+
+def _page() -> AppTest:
+    return AppTest.from_file(str(APP), default_timeout=30).run()
+
+
+def _ask(page: AppTest, question: str) -> AppTest:
+    return page.chat_input[0].set_value(question).run()
+
+
+def _markdown(page: AppTest) -> list[str]:
+    return [element.value for element in page.markdown]
+
+
+# Starting
+
+
+def test_without_a_code_revision_the_page_does_not_start_and_loads_no_model(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("LANDRELEASE_CODE_REVISION")
+    page = _page()
+    assert "LANDRELEASE_CODE_REVISION" in page.error[0].value
+    assert len(page.chat_input) == 0
+    assert stack.loads == 0
+
+
+def test_without_the_interface_database_url_the_page_does_not_start(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(database, "read_env_file", lambda: {"DEV_DATABASE_URL": UI_URL})
+    page = _page()
+    assert "UI_DATABASE_URL" in page.error[0].value
+    assert len(page.chat_input) == 0
+
+
+def test_a_database_url_that_is_not_local_is_refused(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(database, "read_env_file", lambda: {"UI_DATABASE_URL": "postgresql://u@db.example.org/x"})
+    assert "'db.example.org'" in _page().error[0].value
+
+
+def test_the_sidebar_offers_the_languages_of_the_answer_rules_and_the_sendable_document_types(stack: Stack) -> None:
+    page = _page()
+    assert page.exception == []
+    assert page.sidebar.selectbox[0].options == ["English", "Arabic"]
+    assert page.sidebar.multiselect[0].options == ["report", "standard"]
+    assert stack.allowed == [["public"]]  # an external provider: public only (Q8)
+    assert "code abc1234-dirty" in page.sidebar.caption[0].value
+    assert stack.loads == 0  # the embedding model loads with the first question, not with the page
+
+
+# Answering
+
+
+def test_a_question_is_answered_and_shown_with_its_sources_below_and_recorded(stack: Stack) -> None:
+    page = _ask(_page(), "What is cancellation?")
+    assert page.exception == []
+    assert stack.prepared == [("What is cancellation?", "en", [])]
+    markdown = _markdown(page)
+    assert app.shown("What is cancellation?") in markdown
+    assert app.shown("Cancellation applies [1].") in markdown
+    assert [expander.label for expander in page.expander] == [
+        "[1] Title p1 · A > B · pages 4–5",
+        "[2] Title p2 · no heading · pages unknown",
+    ]
+    assert page.caption[0].value == "Retrieval: RRF over BM25 and dense"
+    assert page.caption[1].value == "Tokens: prompt 0, completion 0 · recorded as answer 31"
+    kind, context, answered, _ = stack.recorded[0]
+    assert (kind, context.code_revision) == ("answer", "abc1234-dirty")
+    assert answered.reply.text == "Cancellation applies [1]."
+
+
+def test_source_text_shows_note_markers_as_notes_only_where_the_document_has_notes(stack: Stack) -> None:
+    markdown = _markdown(_ask(_page(), "What is cancellation?"))
+    assert app.shown("Cancellation applies (note 38) to land.") in markdown
+    assert app.shown("Costs were $5 and <b>high</b>.") in markdown
+
+
+def test_an_arabic_question_is_searched_dense_only_and_shown_with_its_direction_from_its_text(stack: Stack) -> None:
+    page = _page()
+    page.sidebar.selectbox[0].set_value("ar").run()
+    page = _ask(page, "ما هو الإلغاء؟")
+    assert stack.prepared == [("ما هو الإلغاء؟", "ar", [])]
+    assert page.info[0].value == "Retrieval: dense only — the corpus holds no chunks in the question's language"
+    assert '<div dir="auto">\n\nما هو الإلغاء؟\n\n</div>' in _markdown(page)
+
+
+def test_the_document_types_chosen_go_to_retrieval_and_to_the_record(stack: Stack) -> None:
+    page = _page()
+    page.sidebar.multiselect[0].set_value(["vocab-document-type:standard"]).run()
+    _ask(page, "What is cancellation?")
+    assert stack.prepared[0][2] == ["vocab-document-type:standard"]
+    assert stack.recorded[0][1].filters == {"doc_types": ["vocab-document-type:standard"]}
+
+
+class Scripted:
+    """A model replying with the given stream events."""
+
+    def __init__(self, events: list[Mapping[str, Any]], fail: bool = False) -> None:
+        self.events, self.fail = events, fail
+
+    def stream(self, messages: object) -> ReplyStream:
+        return ReplyStream(self._events())
+
+    def _events(self) -> Iterator[Mapping[str, Any]]:
+        yield from self.events
+        if self.fail:
+            raise ChatUnavailable("mistral: HTTP 503")
+
+
+def _delta(text: str) -> dict[str, Any]:
+    return {"model": "m-2506", "choices": [{"delta": {"content": text}}]}
+
+
+def test_the_flags_and_missing_token_counts_are_shown(stack: Stack) -> None:
+    stack.model = Scripted([_delta("Cancellation [9] is"), {"choices": [{"delta": {}, "finish_reason": "length"}]}])
+    page = _ask(_page(), "What is cancellation?")
+    assert page.warning[0].value == "Flags: citation outside the set (9); cut by the token limit"
+    assert page.caption[1].value == "Tokens: prompt missing, completion missing · recorded as answer 31"
+
+
+def test_the_not_in_the_sources_state_is_shown(stack: Stack) -> None:
+    stack.model = FakeChatModel([NOT_IN])
+    page = _ask(_page(), "Who won the 1954 World Cup?")
+    assert [element.value for element in page.info] == ["Not in the sources."]
+    assert len(page.warning) == 0
+
+
+def test_a_failed_call_is_shown_and_recorded_with_its_error_class(stack: Stack) -> None:
+    stack.model = Scripted([_delta("Cancel")], fail=True)
+    page = _ask(_page(), "What is cancellation?")
+    assert page.error[0].value == "Failed: ChatUnavailable — mistral: HTTP 503 · recorded as failed call 32"
+    assert [entry[0] for entry in stack.recorded] == ["failure"]
+    assert stack.recorded[0][2] == "ChatUnavailable"
+
+
+def test_earlier_questions_stay_on_the_page_and_the_embedding_model_loads_once(stack: Stack) -> None:
+    page = _ask(_ask(_page(), "What is cancellation?"), "Who is a victim?")
+    assert page.exception == []
+    assert [entry[0] for entry in stack.prepared] == ["What is cancellation?", "Who is a victim?"]
+    assert [message.name for message in page.chat_message] == ["user", "assistant", "user", "assistant"]
+    assert app.shown("What is cancellation?") in _markdown(page)
+    assert stack.loads == 1
+
+
+def test_a_database_failure_while_answering_is_shown_and_nothing_is_recorded(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = _page()
+
+    def unreachable(*args: object, **kwargs: object) -> Any:
+        raise psycopg.OperationalError("connection refused")
+
+    monkeypatch.setattr(answer, "prepare", unreachable)
+    page = _ask(page, "What is cancellation?")
+    assert page.error[0].value == "The database could not be read or written: OperationalError; nothing recorded"
+    assert stack.recorded == []
+
+
+# What the page shows, and how it is served
+
+
+def test_shown_text_is_taken_literally_and_its_direction_follows_its_text() -> None:
+    assert app.shown("a <script>x</script> & $5 or $6") == (
+        '<div dir="auto">\n\na &lt;script&gt;x&lt;/script&gt; &amp; \\$5 or \\$6\n\n</div>'
+    )
+
+
+def test_streamlit_started_from_the_repository_binds_to_loopback_headless_without_usage_statistics() -> None:
+    """The configuration as Streamlit itself resolves it, from the directory `scripts/run_ui.sh` starts it in."""
+    code = (
+        "from streamlit import config; config.get_config_options(force_reparse=True); "
+        "print(config.get_option('server.address'), config.get_option('server.headless'), "
+        "config.get_option('browser.gatherUsageStats'))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60, check=True
+    )
+    assert result.stdout.split() == ["127.0.0.1", "True", "False"]

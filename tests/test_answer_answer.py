@@ -199,3 +199,33 @@ def test_an_arabic_question_over_an_english_corpus_is_searched_dense_only_and_an
 def test_at_most_sources_k_chunks_are_sent(corpus: str) -> None:
     prepared = _prepare(corpus, "cancellation", "en", LOCAL, RULES | {"sources_k": 2})
     assert len(prepared.sources) == 2
+
+
+@pytest.mark.db
+def test_a_source_knows_whether_its_document_records_note_markers(corpus: str) -> None:
+    """Q4 (owner, 2026-10-12): only for showing `(note n)`; what is sent drops the markers either way."""
+    with psycopg.connect(corpus, connect_timeout=5) as conn:
+        conn.execute("""UPDATE rag.document SET attrs = '{"note_markers": 1}' WHERE sha256 = 'p1'""")
+    prepared = _prepare(corpus, "cancellation", "en", LOCAL)
+    assert {source.view.heading_path[0]: source.notes for source in prepared.sources} == {
+        "internal-nearest": False,
+        "public-near": True,
+        "public-far": True,
+    }
+
+
+@pytest.mark.db
+def test_the_document_types_offered_are_those_of_the_documents_the_provider_may_be_sent(corpus: str) -> None:
+    with psycopg.connect(corpus, connect_timeout=5) as conn:
+        conn.execute(
+            "INSERT INTO ontology.concept (id, scheme_id, kind, pref_label_en, path, depth) VALUES "
+            "('vocab-document-type:standard', 'vocab-document-type', 'document', 'standard', '{standard}', 1)"
+        )
+        conn.execute("UPDATE rag.document SET doc_type = 'vocab-document-type:standard' WHERE sha256 = 'i1'")
+        external = answer.document_types(conn, ["public"])
+        local = answer.document_types(conn, ["public", "internal"])
+    assert external == {"vocab-document-type:report": "report"}
+    assert list(local.items()) == [
+        ("vocab-document-type:report", "report"),
+        ("vocab-document-type:standard", "standard"),
+    ]

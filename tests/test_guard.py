@@ -208,3 +208,15 @@ def test_lower_case_url_parameters_stay_allowed(tmp_path: Path) -> None:
     env_file.write_text(f"TEST_DATABASE_URL={url}\n")
 
     assert database.read_env_file(env_file) == {"TEST_DATABASE_URL": url}
+
+
+def test_the_interface_url_is_its_own_key_in_env_file_guarded_like_the_development_url() -> None:
+    """Q7 (owner, 2026-10-08): `UI_DATABASE_URL`, a third key, guarded like the others; never `DEV_DATABASE_URL`."""
+    ui_url = "postgresql://landrelease_llm_ui@127.0.0.1:5433/landrelease_llm_dev"
+    assert database.require_ui_url({"UI_DATABASE_URL": ui_url, "DEV_DATABASE_URL": DEV_URL}) == ui_url
+    with pytest.raises(ConfigError) as excinfo:
+        database.require_ui_url({"DEV_DATABASE_URL": DEV_URL})
+    assert "UI_DATABASE_URL" in str(excinfo.value)
+    with pytest.raises(GuardError) as excinfo:
+        database.require_ui_url({"UI_DATABASE_URL": "postgresql://u@localhost:5432/landrelease"})
+    assert "'5432'" in str(excinfo.value)

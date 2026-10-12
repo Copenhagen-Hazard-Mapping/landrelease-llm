@@ -3,7 +3,7 @@
 
 """Where connection URLs come from, and the guards in front of every local connection.
 
-The test and development URLs come from `.env` and name the owner's local test container only:
+The test, development and interface URLs come from `.env` and name the owner's local test container only:
 loopback host, port 5433. The test guard admits only a database whose name ends in `_test`; the
 local guard admits, besides those, exactly the persistent development database
 `landrelease_llm_dev` (P2). The test setup uses the test guard, so it can never create or drop the
@@ -28,6 +28,7 @@ PRODUCTION_TARGET = "production"
 DEV_URL_KEY = "DEV_DATABASE_URL"
 DEV_TARGET = "dev"
 DEV_DATABASE_NAME = "landrelease_llm_dev"
+UI_URL_KEY = "UI_DATABASE_URL"
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -154,6 +155,16 @@ def require_dev_url(env: Mapping[str, str]) -> str:
     url = env.get(DEV_URL_KEY)
     if not url:
         raise ConfigError(f"{DEV_URL_KEY} is not set in .env; see .env.example")
+    guard_local_url(url)
+    return url
+
+
+def require_ui_url(env: Mapping[str, str]) -> str:
+    """Return `UI_DATABASE_URL` from `.env` — the interface's own connection, as its read-only role (Q7) — guarded by
+    the local guard; refuse if it is absent."""
+    url = env.get(UI_URL_KEY)
+    if not url:
+        raise ConfigError(f"{UI_URL_KEY} is not set in .env; see .env.example")
     guard_local_url(url)
     return url
 

@@ -87,6 +87,16 @@ def corpus_languages(conn: psycopg.Connection, allowed: Sequence[str]) -> set[st
     return {row[0] for row in rows}
 
 
+def document_types(conn: psycopg.Connection, allowed: Sequence[str]) -> dict[str, str]:
+    """The document types of the documents the provider may be sent, concept ID to label, by label; for the filter."""
+    rows = conn.execute(
+        "SELECT DISTINCT d.doc_type, coalesce(c.pref_label_en, d.doc_type) AS label FROM rag.document d "
+        "LEFT JOIN ontology.concept c ON c.id = d.doc_type WHERE d.sensitivity = ANY(%s) ORDER BY label, d.doc_type",
+        [list(allowed)],
+    )
+    return dict(rows.fetchall())
+
+
 def _search(
     conn: psycopg.Connection,
     question: str,
@@ -106,18 +116,17 @@ def _search(
 
 def _sources(conn: psycopg.Connection, hits: Sequence[Hit]) -> list[Source]:
     ids = [hit.chunk_id for hit in hits]
-    sensitivity = dict(
-        conn.execute(
-            "SELECT c.id, d.sensitivity FROM rag.chunk c JOIN rag.document d ON d.id = c.document_id "
-            "WHERE c.id = ANY(%s)",
+    documents = {
+        row[0]: row[1:]
+        for row in conn.execute(
+            "SELECT c.id, d.sensitivity, coalesce(d.attrs ? 'note_markers', false) FROM rag.chunk c "
+            "JOIN rag.document d ON d.id = c.document_id WHERE c.id = ANY(%s)",
             [ids],
-        ).fetchall()
-    )
+        )
+    }
     views = chunk_views(conn, ids)
-    return [
-        Source(n=n, score=hit.score, view=view, sensitivity=sensitivity[hit.chunk_id])
-        for n, (hit, view) in enumerate(zip(hits, views, strict=True), start=1)
-    ]
+    numbered = enumerate(zip(hits, views, strict=True), start=1)
+    return [Source(n, hit.score, view, *documents[hit.chunk_id]) for n, (hit, view) in numbered]
 
 
 def prepare(

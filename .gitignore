@@ -44,3 +44,6 @@ models/
 # Feature specs — local working material, never published.
 specs/
 *.egg-info/
+
+# Streamlit secrets — never committed (owner, 2026-10-12).
+.streamlit/secrets.toml

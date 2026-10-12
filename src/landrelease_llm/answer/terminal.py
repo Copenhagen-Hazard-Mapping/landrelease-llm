@@ -8,9 +8,10 @@
 
 The same answer as the interface: retrieval, prompt and model through `answer.answer`; the answer streamed to the
 terminal, then the retrieval used, the flags, the "not in the sources" state, the token counts and the numbered
-sources with an excerpt (note markers kept, as in the interface's excerpt); every answer and every failed call
-recorded with the code revision (`--code-revision`, else `LANDRELEASE_CODE_REVISION`). The code revision and the
-model settings are checked before the embedding model loads. Against the development database, as `ask`.
+sources with an excerpt (note markers as `(note n)`, as in the interface: `answer.display`); every answer and every
+failed call recorded with the code revision (`--code-revision`, else `LANDRELEASE_CODE_REVISION`). The code
+revision and the model settings are checked before the embedding model loads. Against the development database, as
+`ask`.
 """
 
 import logging
@@ -21,64 +22,28 @@ from collections.abc import Callable, Sequence
 
 import psycopg
 
-from landrelease_llm.answer.answer import DENSE, Answered, Prepared, finish, prepare
+from landrelease_llm.answer.answer import Answered, Prepared, finish, prepare
+from landrelease_llm.answer.display import excerpt, flags_label, retrieval_label, tokens_label
 from landrelease_llm.answer.llm import ChatError, ChatModel, ChatSettings, OpenAICompatibleChatModel
-from landrelease_llm.answer.prompt import (
-    FLAG_NO_CITATION,
-    FLAG_OUTSIDE,
-    FLAG_TRUNCATED,
-    NO_HEADING,
-    Source,
-    load_answer_rules,
-)
+from landrelease_llm.answer.prompt import NO_HEADING, Source, load_answer_rules
 from landrelease_llm.answer.record import CallContext, call_context, code_revision, record_answer, record_failure
-from landrelease_llm.answer.smoke import MISSING
 from landrelease_llm.database import ConfigError, read_env_file, require_dev_url
-from landrelease_llm.retrieval.ask import SNIPPET
 from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.grade import pages_label
-
-FLAG_LABELS = {
-    FLAG_OUTSIDE: "citation outside the set",
-    FLAG_NO_CITATION: "no citation",
-    FLAG_TRUNCATED: "cut by the token limit",
-}
-RETRIEVAL_LABELS = {
-    DENSE: "dense only — the corpus holds no chunks in the question's language",
-}
-FUSED_LABEL = "RRF over BM25 and dense"
-
-
-def _or_missing(value: int | None) -> str:
-    return MISSING if value is None else str(value)
-
-
-def _flags(answered: Answered) -> str:
-    labels = []
-    for flag in answered.assessment.flags:
-        label = FLAG_LABELS[flag]
-        if flag == FLAG_OUTSIDE:
-            label += " (" + ", ".join(str(n) for n in answered.assessment.outside) + ")"
-        labels.append(label)
-    return "; ".join(labels) or "none"
 
 
 def _source_line(source: Source) -> str:
     view = source.view
     headings = " > ".join(view.heading_path) or NO_HEADING
-    excerpt = " ".join(view.content.split())[:SNIPPET]
-    return f"[{source.n}] {view.title} | {headings} | {pages_label(view)} | {excerpt}"
+    return f"[{source.n}] {view.title} | {headings} | {pages_label(view)} | {excerpt(source)}"
 
 
 def report(answered: Answered, answer_id: int) -> list[str]:
     """What follows the streamed answer, one line each."""
-    reply = answered.reply
-    lines = [f"retrieval: {RETRIEVAL_LABELS.get(answered.prepared.method, FUSED_LABEL)}", f"flags: {_flags(answered)}"]
+    lines = [f"retrieval: {retrieval_label(answered.prepared.method)}", f"flags: {flags_label(answered.assessment)}"]
     if answered.assessment.not_in_sources:
         lines.append("state: not in the sources")
-    lines.append(
-        f"tokens: prompt {_or_missing(reply.prompt_tokens)}, completion {_or_missing(reply.completion_tokens)}"
-    )
+    lines.append(f"tokens: {tokens_label(answered.reply)}")
     lines.append("sources:")
     lines += [_source_line(source) for source in answered.prepared.sources]
     lines.append(f"recorded as answer {answer_id}")

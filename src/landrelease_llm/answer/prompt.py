@@ -52,6 +52,7 @@ class Source:
     score: float
     view: ChunkView
     sensitivity: str
+    notes: bool = False  # its document records note markers; only for showing them (`answer.display`)
 
 
 @dataclass(frozen=True)
