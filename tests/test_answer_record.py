@@ -133,7 +133,7 @@ def test_an_answer_is_recorded_with_every_field_and_its_sources(corpus: str, tmp
         "api.mistral.ai",
         "m-2506",
         "m-2506",
-        "2026-10-12.1",
+        "2026-10-12.2",
         "Cancellation [1] [4].",
         False,
         [1, 4],
@@ -155,7 +155,7 @@ def test_a_failed_call_is_recorded_with_its_error_class_and_no_message_text(corp
         answer_id = record.record_failure(conn, _context(tmp_path), _prepared(), error, latency_ms=60000)
         row = conn.execute(ANSWER_COLUMNS, [answer_id]).fetchone()
         sources = conn.execute(SOURCE_COLUMNS, [answer_id]).fetchall()
-    assert row[7:] == (None, "2026-10-12.1", None, None, [], [], [], None, None, 60000, "abc1234", "ChatTimeout")
+    assert row[7:] == (None, "2026-10-12.2", None, None, [], [], [], None, None, 60000, "abc1234", "ChatTimeout")
     assert sources == STORED_SOURCES
 
 

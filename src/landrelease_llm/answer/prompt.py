@@ -25,14 +25,14 @@ from landrelease_llm.answer.llm import Message, Reply
 from landrelease_llm.prose.markers import without_markers
 from landrelease_llm.retrieval.grade import ChunkView, pages_label
 
-PROMPT_VERSION = "2026-10-12.1"
+PROMPT_VERSION = "2026-10-12.2"
 INSTRUCTIONS = (
     "You answer questions about mine action from the numbered sources given with the question, and from nothing "
     "else; add nothing from your own knowledge.\n"
     "Cite the source of every statement with its number in square brackets, such as [2], or [1][3] for several. "
     "Cite only the numbers of the sources given.\n"
-    "If the sources answer only part of the question, answer that part and say in one sentence what the sources "
-    "leave open.\n"
+    "If the question asks for something the sources do not cover, answer the rest and say in one sentence which "
+    "part they do not cover. Do not otherwise comment on what the sources do not say.\n"
     "If the sources do not contain the answer at all, reply with exactly this sentence and nothing else:\n"
     "{not_in_sources}\n"
     "Write the whole answer in {language}, translating the wording of the sources where it is in another language; "

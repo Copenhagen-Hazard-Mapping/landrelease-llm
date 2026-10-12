@@ -54,8 +54,8 @@ def test_the_messages_are_exactly_the_instructions_and_the_numbered_sources_with
             "nothing else; add nothing from your own knowledge.\n"
             "Cite the source of every statement with its number in square brackets, such as [2], or [1][3] for "
             "several. Cite only the numbers of the sources given.\n"
-            "If the sources answer only part of the question, answer that part and say in one sentence what the "
-            "sources leave open.\n"
+            "If the question asks for something the sources do not cover, answer the rest and say in one sentence "
+            "which part they do not cover. Do not otherwise comment on what the sources do not say.\n"
             "If the sources do not contain the answer at all, reply with exactly this sentence and nothing else:\n"
             "Not in the sources.\n"
             "Write the whole answer in English, translating the wording of the sources where it is in another "
@@ -104,8 +104,24 @@ def test_the_instruction_line_stands_directly_before_the_fixed_sentence_in_every
 
 
 def test_the_prompt_version_names_the_instructions_of_2026_10_12() -> None:
-    """Owner, 2026-10-12 (5b, items 6 and 9): the whole answer in the question's language; list marks readable."""
-    assert prompt.PROMPT_VERSION == "2026-10-12.1"
+    """Owner, 2026-10-12: 5b (the whole answer in the question's language; list marks readable), then 5c (no
+    comment on what the sources leave open unless the question asks for it)."""
+    assert prompt.PROMPT_VERSION == "2026-10-12.2"
+
+
+def test_the_instructions_ask_for_no_comment_on_what_the_sources_leave_open_unless_the_question_asks_for_it() -> None:
+    """Owner, 2026-10-12 (5c, answers 15-31): the earlier partial-answer line drew a sentence on what the sources leave
+    open under fully answered questions, some of them wrong; the line that replaced it says when to say so, and no
+    more."""
+    lines = prompt.build_messages("Q?", "en", [], RULES)[0].content.split("\n")
+    assert lines[2:4] == [
+        (
+            "If the question asks for something the sources do not cover, answer the rest and say in one sentence "
+            "which part they do not cover. Do not otherwise comment on what the sources do not say."
+        ),
+        "If the sources do not contain the answer at all, reply with exactly this sentence and nothing else:",
+    ]
+    assert "leave open" not in prompt.INSTRUCTIONS
 
 
 def test_symbol_font_list_marks_are_sent_as_bullets_and_other_private_use_characters_unchanged() -> None:
