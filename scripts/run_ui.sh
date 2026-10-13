@@ -9,8 +9,8 @@
 # Sets LANDRELEASE_CODE_REVISION from `git rev-parse --short HEAD`, with "-dirty" appended when
 # `git status --porcelain` lists anything; sets HF_HUB_OFFLINE=1 unless it is already set (F3); and starts
 # Streamlit from the repository root, so it reads the repository's .streamlit/config.toml (127.0.0.1, headless,
-# usage statistics off). Without a revision from git nothing starts. LLM_MODEL and MISTRAL_API_KEY come from
-# the calling shell.
+# usage statistics off). Without a revision from git nothing starts. LLM_MODEL comes from .env, and a value in the
+# calling shell wins; MISTRAL_API_KEY comes from the calling shell only.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
