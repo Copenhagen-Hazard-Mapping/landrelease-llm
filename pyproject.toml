@@ -64,6 +64,7 @@ where = ["src"]
 "landrelease_llm.prose" = ["rules/*.json"]
 "landrelease_llm.retrieval" = ["rules/*.json"]
 "landrelease_llm.answer" = ["rules/*.json"]
+"landrelease_llm.extraction" = ["rules/*.json"]
 
 [build-system]
 requires = ["setuptools>=77"]

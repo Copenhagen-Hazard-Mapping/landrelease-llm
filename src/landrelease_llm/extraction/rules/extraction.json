@@ -1,0 +1,25 @@
+{
+  "model": {
+    "name": "gemma4-26b:q4km",
+    "digest_prefix": "001e5dafc3c7",
+    "base_url": "http://127.0.0.1:11434"
+  },
+  "think": false,
+  "options": {
+    "temperature": 0,
+    "top_k": 1,
+    "top_p": 1,
+    "seed": 20261013,
+    "num_ctx": 16384
+  },
+  "num_predict": {
+    "think_off": 1024,
+    "think_on": 4096
+  },
+  "timeouts_s": {
+    "connect": 10,
+    "reply_think_off": 120,
+    "reply_think_on": 300,
+    "warm_up": 600
+  }
+}
