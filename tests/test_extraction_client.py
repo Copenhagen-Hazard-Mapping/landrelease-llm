@@ -44,6 +44,7 @@ def _rules(**changes: Any) -> dict[str, Any]:
         "options": {"temperature": 0, "top_k": 1, "top_p": 1, "seed": 7, "num_ctx": 4096},
         "num_predict": {"think_off": 512, "think_on": 2048},
         "timeouts_s": {"connect": 10, "reply_think_off": 120, "reply_think_on": 300, "warm_up": 600},
+        "keep_alive": "30m",
     }
     rules.update(changes)
     return rules
@@ -176,6 +177,7 @@ def test_request_carries_model_messages_schema_and_fixed_options_with_thinking_o
             ],
             "stream": False,
             "think": False,
+            "keep_alive": "30m",
             "format": Legs.model_json_schema(),
             "options": {"temperature": 0, "top_k": 1, "top_p": 1, "seed": 7, "num_ctx": 4096, "num_predict": 512},
         }
@@ -227,11 +229,38 @@ def test_identify_refuses_a_model_missing_from_the_tags() -> None:
         _model(recorder).identify()
 
 
-def test_warm_up_sends_the_model_with_no_messages() -> None:
-    recorder = Recorder(_json({"model": MODEL, "message": {"role": "assistant", "content": ""}, "done": True}))
+WARM = {"model": MODEL, "message": {"role": "assistant", "content": ""}, "done": True}
+
+
+def test_warm_up_sends_the_model_with_no_messages_and_the_runs_options_and_keep_alive() -> None:
+    recorder = Recorder(_json(WARM))
     _model(recorder).warm_up()
     assert recorder.requests[0].url.path == "/api/chat"
-    assert recorder.bodies() == [{"model": MODEL, "messages": [], "stream": False}]
+    assert recorder.bodies() == [
+        {
+            "model": MODEL,
+            "messages": [],
+            "stream": False,
+            "keep_alive": "30m",
+            "options": {"temperature": 0, "top_k": 1, "top_p": 1, "seed": 7, "num_ctx": 4096, "num_predict": 512},
+        }
+    ]
+
+
+@pytest.mark.parametrize("think", [False, True])
+def test_warm_up_and_chat_send_the_same_options_and_keep_alive_so_the_model_loads_once(think: bool) -> None:
+    recorder = Recorder(_json(WARM), _json(_chat_reply(thinking="Four legs." if think else "")))
+    model = _model(recorder, think=think)
+    model.warm_up()
+    model.chat(MESSAGES, Legs)
+    warm, chat = recorder.bodies()
+    assert warm["options"] == chat["options"]
+    assert warm["options"]["num_ctx"] == 4096
+    assert warm["keep_alive"] == chat["keep_alive"] == "30m"
+
+
+def test_the_rules_file_keeps_the_model_loaded_for_thirty_minutes() -> None:
+    assert client.load_extraction_rules()["keep_alive"] == "30m"
 
 
 # The thinking rule

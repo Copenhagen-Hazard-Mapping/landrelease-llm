@@ -5,13 +5,16 @@
 
 Everything that fixes a request lives in `rules/extraction.json`, not in `.env`: the model's name and digest prefix,
 the base URL, the thinking switch (`think`, off by default), the options (temperature 0, top_k 1, top_p 1, a seed,
-`num_ctx`), `num_predict` and the timeouts, each by the switch. So `LLM_MODEL` and `LLM_BASE_URL` stay the answer
+`num_ctx`), `num_predict` and the timeouts, each by the switch, and `keep_alive`, how long Ollama keeps the model
+loaded after a request. So `LLM_MODEL` and `LLM_BASE_URL` stay the answer
 interface's and cannot send extraction text anywhere.
 
 - **Local only.** The base URL's host goes through the answer interface's provider registry; a host it does not know,
   or an external one, is refused before any request. No key is read.
 - **Pinned by digest.** `identify` reads `/api/tags`, `/api/show` and `/api/version`; a model missing from the tags,
   or with a digest that does not start with the rules' prefix, is refused.
+- **Loaded once.** `warm_up` sends the same options and `keep_alive` as `chat`: Ollama reloads a model whose
+  `num_ctx` changes (the owner, 2026-10-13; unverified here), so a warm-up with other options would load it twice.
 - **Plain JSON matching a schema.** `chat` sends the reply model's JSON schema as `format` and validates the reply's
   content against it; a fence is never stripped and nothing is repaired.
 - **Refused replies keep their raw text** (`ReplyRefused.raw`): thinking text that is not empty after trimming while
@@ -82,6 +85,7 @@ class OllamaSettings:
     connect_timeout_s: float
     reply_timeout_s: float
     warm_up_timeout_s: float
+    keep_alive: str
 
     @classmethod
     def from_rules(cls, rules: Mapping[str, Any]) -> "OllamaSettings":
@@ -100,6 +104,7 @@ class OllamaSettings:
             connect_timeout_s=float(timeouts["connect"]),
             reply_timeout_s=float(timeouts[f"reply_{suffix}"]),
             warm_up_timeout_s=float(timeouts["warm_up"]),
+            keep_alive=rules["keep_alive"],
         )
 
 
@@ -252,20 +257,32 @@ class OllamaChatModel:
         quantisation = (show.get("details") or {}).get("quantization_level")
         return ModelIdentity(name, digest, quantisation, _context_length(show), version)
 
+    def _options(self) -> dict[str, Any]:
+        """The run's options with `num_predict`: the same for the warm-up and every record."""
+        return {**self.settings.options, "num_predict": self.settings.num_predict}
+
     def warm_up(self) -> None:
-        """Load the model before the first record, with the warm-up timeout; nothing is generated."""
-        body = {"model": self.settings.model, "messages": [], "stream": False}
+        """Load the model before the first record, with the run's options and `keep_alive` and the warm-up timeout;
+        nothing is generated."""
+        body = {
+            "model": self.settings.model,
+            "messages": [],
+            "stream": False,
+            "keep_alive": self.settings.keep_alive,
+            "options": self._options(),
+        }
         self._retried(lambda: self._request("POST", "/api/chat", body, self.settings.warm_up_timeout_s))
 
     def body(self, messages: Sequence[Message], reply_model: type[BaseModel]) -> dict[str, Any]:
-        """The request body: model, messages, no stream, the thinking switch, the schema, options and `num_predict`."""
+        """The request body: model, messages, no stream, the thinking switch, `keep_alive`, the schema, the options."""
         return {
             "model": self.settings.model,
             "messages": [{"role": message.role, "content": message.content} for message in messages],
             "stream": False,
             "think": self.settings.think,
+            "keep_alive": self.settings.keep_alive,
             "format": reply_model.model_json_schema(),
-            "options": {**self.settings.options, "num_predict": self.settings.num_predict},
+            "options": self._options(),
         }
 
     def chat(self, messages: Sequence[Message], reply_model: type[BaseModel]) -> ChatReply:

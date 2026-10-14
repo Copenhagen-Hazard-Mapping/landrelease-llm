@@ -1,0 +1,116 @@
+# Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+"""The incident records and the sample (P5b, owner, 2026-10-13).
+
+The corpus is a GeoJSON file of points; the rules file names its ID field, its text field and its reference fields.
+A record keeps the text the model reads (`description`) apart from the reference answers (`reference`) and the point.
+A missing or repeated ID refuses the whole file before anything runs; the refusal gives counts, never a record.
+
+The sample: every record of the mine stratum (any of the rules file's conditions on a reference field), and a random
+stratum of `size` minus the mine stratum, at least `random_min`, drawn from the other records by a seeded generator.
+Selecting the strata reads those reference fields; nothing of them reaches the model. The same seed and corpus give
+the same IDs.
+"""
+
+import json
+import logging
+import random
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from landrelease_llm.extraction.problems import Problem, refuse_if_any
+
+logger = logging.getLogger("landrelease_llm.extraction.corpus")
+
+
+@dataclass(frozen=True)
+class Record:
+    """`point` is (longitude, latitude), None without a Point geometry; `reference` holds the reference fields only."""
+
+    event_id: str
+    description: str
+    reference: Mapping[str, object]
+    point: tuple[float, float] | None
+
+
+@dataclass(frozen=True)
+class Sample:
+    seed: int
+    mine: tuple[str, ...]
+    random: tuple[str, ...]
+
+    @property
+    def ids(self) -> tuple[str, ...]:
+        return self.mine + self.random
+
+
+def _identifier(value: object) -> str | None:
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _point(geometry: Mapping[str, Any] | None) -> tuple[float, float] | None:
+    if not geometry or geometry.get("type") != "Point":
+        return None
+    longitude, latitude = geometry["coordinates"][:2]
+    return float(longitude), float(latitude)
+
+
+def id_problems(ids: Sequence[str | None], field: str) -> list[Problem]:
+    """A missing or repeated record ID, as counts."""
+    missing = sum(1 for i in ids if i is None)
+    repeated = sum(1 for count in Counter(i for i in ids if i is not None).values() if count > 1)
+    problems = [Problem("id_missing", field, f"{missing} record(s) without one")] if missing else []
+    if repeated:
+        problems.append(Problem("id_repeated", field, f"{repeated} value(s) used more than once"))
+    return problems
+
+
+def read_corpus(path: Path, rules: Mapping[str, Any]) -> list[Record]:
+    """Every record of the corpus file; refused when an ID is missing or repeated."""
+    corpus = rules["corpus"]
+    features = json.loads(path.read_text(encoding="utf-8"))["features"]
+    properties = [feature.get("properties") or {} for feature in features]
+    ids = [_identifier(p.get(corpus["id_field"])) for p in properties]
+    refuse_if_any(id_problems(ids, corpus["id_field"]))
+    return [
+        Record(
+            event_id,
+            str(p.get(corpus["text_field"]) or ""),
+            {name: p.get(name) for name in corpus["reference_fields"]},
+            _point(feature.get("geometry")),
+        )
+        for event_id, p, feature in zip(ids, properties, features, strict=True)
+    ]
+
+
+def _meets(record: Record, condition: Mapping[str, Any]) -> bool:
+    value = record.reference.get(condition["field"])
+    if "equals" in condition:
+        return value == condition["equals"]
+    return value not in (None, "")
+
+
+def mine_stratum(records: Sequence[Record], rules: Mapping[str, Any]) -> list[str]:
+    """The IDs of the records meeting any of the stratum's conditions, sorted."""
+    conditions = rules["sample"]["mine_stratum"]
+    return sorted(r.event_id for r in records if any(_meets(r, c) for c in conditions))
+
+
+def draw_sample(records: Sequence[Record], rules: Mapping[str, Any]) -> Sample:
+    """The mine stratum and the seeded random stratum; a stratum size other than the expected one is logged."""
+    sample = rules["sample"]
+    mine = mine_stratum(records, rules)
+    if len(mine) != sample["expected_mine_stratum"]:
+        logger.warning("mine stratum: %d records, expected %d", len(mine), sample["expected_mine_stratum"])
+    chosen = set(mine)
+    others = sorted(r.event_id for r in records if r.event_id not in chosen)
+    size = min(len(others), max(sample["size"] - len(mine), sample["random_min"]))
+    drawn = random.Random(sample["seed"]).sample(others, size)
+    return Sample(sample["seed"], tuple(mine), tuple(sorted(drawn)))

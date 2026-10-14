@@ -21,5 +21,179 @@
     "reply_think_off": 120,
     "reply_think_on": 300,
     "warm_up": 600
-  }
+  },
+  "keep_alive": "30m",
+  "lang": "en",
+  "country": "IQ",
+  "corpus": {
+    "id_field": "event_id",
+    "text_field": "eventDescription",
+    "reference_fields": [
+      "explosiveWeapon1",
+      "activationMethod",
+      "unexploded",
+      "perpetratorGroup",
+      "intendedTarget",
+      "civiliansKilled",
+      "civiliansInjured",
+      "armedKilled",
+      "armedInjured",
+      "totalCasualties",
+      "admin1",
+      "launchMethod"
+    ]
+  },
+  "reference": {
+    "weapon_type": "explosiveWeapon1",
+    "activation": "activationMethod",
+    "legacy_ordnance": "unexploded",
+    "perpetrator": "perpetratorGroup",
+    "target": "intendedTarget",
+    "province": "admin1"
+  },
+  "compound": {
+    "field": "explosiveWeapon1",
+    "separator": ","
+  },
+  "sample": {
+    "size": 500,
+    "random_min": 250,
+    "seed": 20261014,
+    "mine_stratum": [
+      {
+        "field": "launchMethod",
+        "equals": "Mine"
+      },
+      {
+        "field": "activationMethod",
+        "equals": "Victim-activated"
+      },
+      {
+        "field": "unexploded",
+        "filled": true
+      }
+    ],
+    "expected_mine_stratum": 147
+  },
+  "names": {
+    "en": {
+      "articles": [
+        "al",
+        "el",
+        "an",
+        "ad",
+        "ar",
+        "as",
+        "ash",
+        "at",
+        "az"
+      ],
+      "trailing_words": [
+        "province",
+        "governorate",
+        "district"
+      ]
+    }
+  },
+  "gazetteer": {
+    "name_property": "shapeName",
+    "adm1_id_property": "shapeISO",
+    "adm2_id_property": "shapeID",
+    "interior_fractions": [
+      0.25,
+      0.5,
+      0.75
+    ]
+  },
+  "province_aliases": {
+    "IQ": {
+      "PLACE": [
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE",
+        "PLACE",
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE",
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE",
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE",
+        "PLACE",
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE",
+        "PLACE",
+        "PLACE",
+        "PLACE",
+        "PLACE"
+      ],
+      "PLACE": [
+        "PLACE"
+      ]
+    }
+  },
+  "attribution": "Source: Action on Armed Violence (AOAV), explosive violence data"
 }
