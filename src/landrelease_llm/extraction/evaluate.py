@@ -9,11 +9,14 @@
 - **Per stratum:** the sample's mine and random strata; for `--all` every record, and the mine stratum's condition
   splitting them; the pilot's records alone. Pooled sample figures are not given, since the mine stratum is
   over-sampled on purpose.
-- **The reference set** is named: the AOAV fields, the crosswalks' and the corpus's SHA-256, every workbook's.
+- **The reference set** is named: the AOAV fields, the crosswalks' and the corpus's SHA-256, every workbook's, and the
+  owner's equivalence groups. A crosswalk changed since the run does not stop it: both SHA-256 are kept.
+- **CHM's entries alone** are scored without the owner's extensions and equivalences (`chm_entries`).
 - **Reproducibility:** each stored reply is checked again and must give the stored evidence line (`replay`); two runs
   over the same records are compared (`compared_with`): the byte-identical replies, and for the others which reply
   fields and which final values differ on how many records. Field names and counts only, never values or text.
-- **The disagreements** are drawn for a sample run only (`disagreements.py`).
+- **The disagreements** are drawn for a sample run only (`disagreements.py`); the owner's two review files are written
+  for every run (`review.py`), their row counts in `metrics.json`.
 
 Logs give counts and field names, never a description. Nothing calls the model.
 """
@@ -37,9 +40,11 @@ from landrelease_llm.extraction.metrics import (
     count_metrics,
     field_metrics,
     id_confusion,
+    legacy_by_weapon,
     legacy_metrics,
     place_metrics,
     reference_consistency,
+    reference_ids,
     weapon_confusion,
 )
 from landrelease_llm.extraction.outputs import (
@@ -55,6 +60,13 @@ from landrelease_llm.extraction.outputs import (
 )
 from landrelease_llm.extraction.pilot import report_nodes
 from landrelease_llm.extraction.problems import Problem, refuse_if_any
+from landrelease_llm.extraction.review import (
+    NO_MATCH_PLACES,
+    REVIEW,
+    no_match_counts,
+    write_no_match_places,
+    write_review,
+)
 from landrelease_llm.extraction.run import ALL, COMPLETE, SAMPLE, now, selection_of
 from landrelease_llm.extraction.schema import CONCEPT_FIELDS
 from landrelease_llm.extraction.scoring import (
@@ -62,6 +74,8 @@ from landrelease_llm.extraction.scoring import (
     WRONG,
     Item,
     ScoringContext,
+    chm_context,
+    concept_item,
     record_items,
     scoring_context,
 )
@@ -131,13 +145,24 @@ def chm_fields(setup: Setup) -> list[str]:
 
 @dataclass(frozen=True)
 class Scored:
-    """A run's items per record and final lines by event ID, with what scoring them needs."""
+    """A run's items per record and final lines by event ID, with what scoring them needs; `chm_items` the concept
+    fields CHM's sheet maps, scored on CHM's entries alone."""
 
     setup: Setup
     context: ScoringContext
     uxo: Node
     items: Mapping[str, Sequence[Item]]
     lines: Mapping[str, Mapping[str, Any]]
+    chm_items: Mapping[str, Sequence[Item]]
+
+    def weapons(self) -> dict[str, str]:
+        """Event ID -> the reference weapon type's stable IDs, `none` without one."""
+        return {
+            event_id: reference_ids(item, self.context)
+            for event_id, items in self.items.items()
+            for item in items
+            if item.field == "weapon_type"
+        }
 
 
 def stratum_metrics(ids: Sequence[str], scored: Scored) -> dict[str, Any]:
@@ -146,15 +171,16 @@ def stratum_metrics(ids: Sequence[str], scored: Scored) -> dict[str, Any]:
     items = [item for event_id in present for item in scored.items[event_id]]
     of = {name: [item for item in items if item.field == name] for name in field_names(scored.setup.rules)}
     records = {record.event_id: record for record in scored.setup.records}
-    chm = {
-        name: field_metrics([item for item in of[name] if item.origin == xw.CHM]) for name in chm_fields(scored.setup)
-    }
+    chm_items = [item for event_id in present for item in scored.chm_items[event_id] if item.origin == xw.CHM]
+    chm = {name: field_metrics([item for item in chm_items if item.field == name]) for name in chm_fields(scored.setup)}
     return {
         "n": len(present),
         "fields": {name: _metric(name, field_items) for name, field_items in of.items()},
         "chm_entries": chm,
         "weapon_type_confusion": weapon_confusion(of["weapon_type"], scored.context, scored.uxo),
         "target_confusion": id_confusion(of["target"], scored.context),
+        "perpetrator_confusion": id_confusion(of["perpetrator"], scored.context),
+        "legacy_ordnance_by_weapon_type": legacy_by_weapon(of[LEGACY], scored.weapons()),
         "place": place_metrics([scored.lines[event_id] for event_id in present], records, scored.context),
     }
 
@@ -237,11 +263,14 @@ def replay(setup: Setup, run: RunFiles) -> dict[str, Any]:
     return {"records": len(replies), "reproduced": len(replies) - len(differ), "differ": differ}
 
 
-def reference_set(setup: Setup) -> dict[str, Any]:
+def reference_set(setup: Setup, manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """The reference as scored now; `run_crosswalk_sha256` the owner's crosswalk the run was made with."""
     evaluation, layout = setup.rules["evaluation"], setup.concepts["chm_crosswalk"]
     return {
         "fields": {**setup.rules["reference"], **evaluation["counts"], **evaluation["totals"]},
         "crosswalk_sha256": setup.hashes["crosswalk"],
+        "run_crosswalk_sha256": (manifest.get("inputs") or {}).get("crosswalk"),
+        "equivalent": [[setup.nodes[node].stable_id for node in group] for group in setup.crosswalk.groups],
         "chm_crosswalk": {
             "file": layout["file"],
             "sheet": layout["sheet"],
@@ -255,7 +284,12 @@ def reference_set(setup: Setup) -> dict[str, Any]:
 def scored_run(setup: Setup, context: ScoringContext, uxo: Node, run: RunFiles) -> Scored:
     records = {record.event_id: record for record in setup.records}
     items = {line["event_id"]: record_items(line, records[line["event_id"]], context) for line in run.lines}
-    return Scored(setup, context, uxo, items, {line["event_id"]: line for line in run.lines})
+    chm, fields = chm_context(context), chm_fields(setup)
+    chm_items = {
+        line["event_id"]: [concept_item(line, records[line["event_id"]], name, chm) for name in fields]
+        for line in run.lines
+    }
+    return Scored(setup, context, uxo, items, {line["event_id"]: line for line in run.lines}, chm_items)
 
 
 def run_metrics(scored: Scored, run: RunFiles, revision: str) -> dict[str, Any]:
@@ -269,13 +303,28 @@ def run_metrics(scored: Scored, run: RunFiles, revision: str) -> dict[str, Any]:
         "run_code_revision": manifest["code_revision"],
         "evaluated": now(),
         "selection": manifest["selection"]["mode"],
-        "reference": reference_set(setup),
+        "reference": reference_set(setup, manifest),
         "inputs_differ": differ,
         "strata": {name: stratum_metrics(ids, scored) for name, ids in strata(manifest, setup).items()},
         "corpus": {"reference_consistency": reference_consistency(setup.records, scored.context)},
         "replay": replay(setup, run),
         "compared_with": [],
         "disagreements": None,
+        "owner_files": None,
+    }
+
+
+def owner_files(scored: Scored, run: RunFiles) -> dict[str, int]:
+    """`review.csv` and `no_match_places.csv` into the run directory; their row counts."""
+    setup = scored.setup
+    attribution = (setup.source, setup.workbooks)
+    items = [item for items in scored.items.values() for item in items]
+    run_strata = strata(run.manifest, setup)
+    reviewed = write_review(run.run_dir / REVIEW, items, run_strata, scored.weapons(), attribution)
+    counts = no_match_counts(run.lines, setup.context.gazetteer)
+    return {
+        REVIEW: reviewed,
+        NO_MATCH_PLACES: write_no_match_places(run.run_dir / NO_MATCH_PLACES, counts, attribution),
     }
 
 
@@ -302,6 +351,7 @@ def evaluate(setup: Setup, run_dirs: Sequence[Path], revision: str) -> list[Path
         metrics["compared_with"] = [comparison for comparison in comparisons if comparison["records"]]
         if run.manifest["selection"]["mode"] == SAMPLE:
             metrics["disagreements"] = disagreements(scored, run)
+        metrics["owner_files"] = owner_files(scored, run)
         write_json(run.run_dir / METRICS, stamped(metrics, setup.source, setup.workbooks))
         log_metrics(metrics)
     return [run.run_dir for run in runs]

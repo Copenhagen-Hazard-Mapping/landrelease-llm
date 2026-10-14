@@ -7,12 +7,14 @@
   general* (with its count at the list's top) and *wrong* as counts and shares of the same records; what the model
   left unresolved, null or unclear, over all records, by reason; "no reference" by reason, apart from accuracy; and
   accuracy per confidence level with the count at each.
-- **Counts and totals** add *within 1* and the nulls split by a reference above 0 or of 0, by reason.
+- **Counts and totals** add *within 1*, the nulls split by a reference above 0 or of 0, by reason, and for the wrong
+  ones the signed difference model minus reference with its count (owner, 2026-10-14).
 - **`legacy_ordnance`** adds the 2 × 3 table (reference `yes`/`no` against the model's `yes`/`no`/`unclear`), recall
-  for `yes` over every reference `yes` (an `unclear` counts as not found) and precision over the model's `yes`.
+  for `yes` over every reference `yes` (an `unclear` counts as not found) and precision over the model's `yes`; and
+  the table again per reference weapon type, by its stable IDs, `none` without one (owner, 2026-10-14).
 - **The weapon-type confusion table**, reference against model, `unresolved` as its own column, the reference values
-  mapped at or below the uxo block's node apart; **the target's** the same by stable IDs only, without a block
-  (owner, 2026-10-14).
+  mapped at or below the uxo block's node apart; **the target's and the perpetrator's** the same by stable IDs only,
+  without a block, after the equivalences (owner, 2026-10-14).
 - **The place:** the levels resolved to; *in the district*, whether the record's point lies in the resolved ADM2
   unit, for records resolved to a district only; and the reference's own consistency, the crosswalked `admin1`
   against the ADM1 polygon holding the point, a property of the reference, not of the model. The point serves only
@@ -33,7 +35,7 @@ from landrelease_llm.extraction.geometry import contains
 from landrelease_llm.extraction.scoring import CORRECT, MORE_GENERAL, PROVINCE_FIELD, WRONG, Item, ScoringContext
 
 LEVELS = (HIGH, MEDIUM, LOW)
-YES, NO, UNCLEAR, UNRESOLVED = "yes", "no", "unclear", "unresolved"
+YES, NO, UNCLEAR, UNRESOLVED, NONE = "yes", "no", "unclear", "unresolved", "none"
 
 
 def ratio(count: int, n: int) -> float | None:
@@ -74,8 +76,15 @@ def field_metrics(items: Sequence[Item]) -> dict[str, Any]:
     }
 
 
+def _differences(items: Sequence[Item]) -> dict[str, int]:
+    """The wrong items' model minus reference, signed, with their counts, in numeric order."""
+    found = Counter(int(item.model or 0) - int(item.reference or 0) for item in items if item.outcome == WRONG)
+    return {f"{difference:+d}": count for difference, count in sorted(found.items())}
+
+
 def count_metrics(items: Sequence[Item]) -> dict[str, Any]:
-    """A count's or a total's figures: the field's, within 1, and the nulls by a reference above 0 or of 0."""
+    """A count's or a total's figures: the field's, within 1, the nulls by a reference above 0 or of 0, and the
+    signed differences of the wrong ones."""
     scored = [item for item in items if item.outcome]
     nulls = [item for item in items if item.model is None and item.reference is not None]
     return {
@@ -85,15 +94,21 @@ def count_metrics(items: Sequence[Item]) -> dict[str, Any]:
             "reference_above_0": _reasons([item.model_reason for item in nulls if not item.reference_zero]),
             "reference_0": _reasons([item.model_reason for item in nulls if item.reference_zero]),
         },
+        "wrong_differences": _differences(items),
     }
+
+
+def _legacy_table(items: Sequence[Item]) -> dict[str, dict[str, int]]:
+    table = {reference: {model: 0 for model in (YES, NO, UNCLEAR)} for reference in (YES, NO)}
+    for item in items:
+        if item.reference in (YES, NO):
+            table[item.reference][item.model or UNCLEAR] += 1
+    return table
 
 
 def legacy_metrics(items: Sequence[Item]) -> dict[str, Any]:
     """`legacy_ordnance`'s figures: the field's, the 2 × 3 table, and recall and precision for `yes`."""
-    referenced = [item for item in items if item.reference in (YES, NO)]
-    table = {reference: {model: 0 for model in (YES, NO, UNCLEAR)} for reference in (YES, NO)}
-    for item in referenced:
-        table[item.reference][item.model or UNCLEAR] += 1
+    table = _legacy_table(items)
     found = table[YES][YES]
     return {
         **field_metrics(items),
@@ -121,14 +136,23 @@ def weapon_confusion(items: Sequence[Item], context: ScoringContext, uxo: Node) 
     }
 
 
+def reference_ids(item: Item, context: ScoringContext) -> str:
+    """A concept item's reference targets by stable ID; `none` without a reference."""
+    return ", ".join(str(context.nodes[target].stable_id) for target in item.reference_ids) or NONE
+
+
 def id_confusion(items: Sequence[Item], context: ScoringContext) -> list[dict[str, Any]]:
     """Reference against model by stable IDs only, over the records with a reference; `unresolved` its own column."""
     referenced = [item for item in items if item.reference is not None]
-    pairs = [
-        (", ".join(str(context.nodes[target].stable_id) for target in item.reference_ids), item.model_id or UNRESOLVED)
-        for item in referenced
-    ]
-    return _confusion(pairs)
+    return _confusion([(reference_ids(item, context), item.model_id or UNRESOLVED) for item in referenced])
+
+
+def legacy_by_weapon(legacy: Sequence[Item], weapons: Mapping[str, str]) -> dict[str, dict[str, dict[str, int]]]:
+    """The `legacy_ordnance` table per reference weapon type; `weapons`: event ID -> its reference's stable IDs."""
+    groups: dict[str, list[Item]] = {}
+    for item in legacy:
+        groups.setdefault(weapons.get(item.event_id, NONE), []).append(item)
+    return {key: _legacy_table(group) for key, group in sorted(groups.items())}
 
 
 def _points(records: Sequence[Record]) -> np.ndarray:

@@ -14,6 +14,12 @@
   is a stable ID with its expected label, `no_reference`, or a literal (yes, no, a province ID). Fallbacks for CHM
   targets that do not resolve, keyed by CHM's label: a node, or `no_reference`, which drops that target; an entry left
   with none is `no_reference`.
+- **Extensions** (owner, 2026-10-14): an owner entry marked `extends` adds its `targets` to CHM's entry for the same
+  field and value; it is no conflict. Its targets are checked as any other; one without a CHM entry with targets
+  (`extends_nothing`), or with a target that is no node, is refused. `chm_only` drops them again.
+- **Equivalences** (owner, 2026-10-14): the owner's `equivalent` groups of sibling nodes naming the same actor. Every
+  node must be one of the actor list's, in one group only, and share its group's parent; otherwise refused. Scoring
+  maps each to its group's first node for the fields in `EQUIVALENT_FIELDS`; the prompt is not affected.
 - **Refusals:** a CHM target that does not resolve and has no fallback; an owner target missing or relabelled; a value
   in both files; a value repeated with other targets; an AOAV value covered by neither file (`uncovered`).
 
@@ -25,7 +31,7 @@ import hashlib
 import io
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +46,7 @@ CHM, OWNER = "chm", "owner"
 MATCH_NULL, MATCH_FILLED = "<null>", "<filled>"
 MATCHES = {"null": MATCH_NULL, "filled": MATCH_FILLED}
 PATH, LABEL = "path", "label"
+EQUIVALENT_FIELDS = ("target", "perpetrator")
 
 
 def collapse(text: object) -> str:
@@ -64,7 +71,8 @@ class ChmSheet:
 
 @dataclass(frozen=True)
 class Entry:
-    """One AOAV value's reference: concept `targets` (interim IDs), a `literal`, or `no_reference`."""
+    """One AOAV value's reference: concept `targets` (interim IDs), a `literal`, or `no_reference`. `extended`: the
+    targets an owner extension adds to a CHM entry."""
 
     field: str
     key: str
@@ -72,12 +80,28 @@ class Entry:
     targets: tuple[str, ...] = ()
     literal: str | None = None
     no_reference: bool = False
+    extended: tuple[str, ...] = ()
+
+    @property
+    def all_targets(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((*self.targets, *self.extended)))
 
 
 @dataclass
 class Crosswalk:
+    """`groups`: the owner's equivalent nodes (interim IDs), each mapped to its group's first."""
+
     entries: dict[tuple[str, str], Entry] = field(default_factory=dict)
     fallbacks_applied: list[str] = field(default_factory=list)
+    groups: tuple[tuple[str, ...], ...] = ()
+
+    def canonical(self, interim_id: str) -> str:
+        return next((group[0] for group in self.groups if interim_id in group), interim_id)
+
+    def chm_only(self) -> "Crosswalk":
+        """The entries without the owner's extensions, and no equivalences."""
+        entries = {key: replace(entry, extended=()) for key, entry in self.entries.items()}
+        return Crosswalk(entries, list(self.fallbacks_applied))
 
     def lookup(self, field_name: str, value: object) -> Entry | None:
         """The entry for an AOAV value: by the value, else by `match` `null` or `filled`."""
@@ -238,10 +262,25 @@ def fallback_uses(
     return uses
 
 
+def _extension(name: str, key: str, raw: Mapping[str, Any], nodes: Mapping[str, Node]) -> tuple[Entry | None, list]:
+    """An owner entry that extends CHM's: every target a node."""
+    found, problems = [], []
+    for target in raw["targets"]:
+        template, problem = _owner_target(target, nodes, f"{name} {key!r}")
+        problems += problem
+        if template is not None and not template.targets:
+            problems.append(Problem("extension_not_node", f"{name} {key!r}", f"{target!r} is no node"))
+        found += template.targets if template else ()
+    entry = Entry(name, key, raw.get("origin", OWNER), extended=tuple(dict.fromkeys(found)))
+    return (None if problems else entry), problems
+
+
 def _owner_entry(
     name: str, raw: Mapping[str, Any], nodes: Mapping[str, Node], provinces: tuple[str, set[str]] | None
 ) -> tuple[Entry | None, list[Problem]]:
     key = collapse(raw["value"]) if "value" in raw else MATCHES[raw["match"]]
+    if raw.get("extends"):
+        return _extension(name, key, raw, nodes)
     template, problems = _owner_target(raw["target"], nodes, f"{name} {key!r}")
     if template is None:
         return None, problems
@@ -263,10 +302,24 @@ def owner_entries(
     return entries, problems
 
 
+def _extend(crosswalk: Crosswalk, entry: Entry, extended: set[tuple[str, str]]) -> list[Problem]:
+    """An extension added to CHM's entry with targets; none, or a second extension, is a problem."""
+    key, subject = (entry.field, entry.key), f"{entry.field} {entry.key!r}"
+    earlier = crosswalk.entries.get(key)
+    if earlier is None or earlier.origin != CHM or not earlier.targets:
+        return [Problem("extends_nothing", subject, "CHM's sheet has no entry with targets for it")]
+    if key in extended:
+        return [Problem("repeated", subject, "extended twice in the owner file")]
+    extended.add(key)
+    crosswalk.entries[key] = replace(earlier, extended=entry.extended)
+    return []
+
+
 def merge(chm: Sequence[Entry], owner: Sequence[Entry]) -> tuple[Crosswalk, list[Problem]]:
-    """One crosswalk; a value in both files, or repeated with other targets, is a problem."""
-    crosswalk, problems = Crosswalk(), []
-    for entry in (*chm, *owner):
+    """One crosswalk; a value in both files, or repeated with other targets, is a problem. The owner's extensions
+    apply once every entry is in."""
+    crosswalk, problems, extended = Crosswalk(), [], set()
+    for entry in (*chm, *(e for e in owner if not e.extended)):
         key = (entry.field, entry.key)
         earlier = crosswalk.entries.get(key)
         if earlier is None:
@@ -277,7 +330,53 @@ def merge(chm: Sequence[Entry], owner: Sequence[Entry]) -> tuple[Crosswalk, list
         elif earlier != entry:
             detail = f"mapped twice in the {entry.origin} file"
             problems.append(Problem("repeated", f"{entry.field} {entry.key!r}", detail))
+    for entry in (e for e in owner if e.extended):
+        problems += _extend(crosswalk, entry, extended)
     return crosswalk, problems
+
+
+def _group_nodes(group: Sequence[object], number: int, nodes: Mapping[str, Node]) -> tuple[list[Node], list[Problem]]:
+    """A group's nodes by stable ID and label, as any owner target."""
+    found, problems = [], []
+    for target in group:
+        if not isinstance(target, Mapping):
+            problems.append(Problem("equivalent_not_node", f"group {number}", f"{target!r} is no node"))
+            continue
+        template, problem = _owner_target(target, nodes, f"equivalent group {number}")
+        problems += problem
+        found += [nodes[template.targets[0]]] if template else []
+    return found, problems
+
+
+def _group_problems(members: Sequence[Node], actors: Mapping[str, Node], seen: set[str]) -> list[Problem]:
+    """Outside the actor list, in an earlier group, or not one parent."""
+    problems = [
+        Problem("equivalent_not_in_list", n.stable_id or "", "not in the actor list")
+        for n in members
+        if n.interim_id not in actors
+    ]
+    problems += [
+        Problem("equivalent_repeated", n.stable_id or "", "in two groups") for n in members if n.interim_id in seen
+    ]
+    if len({n.parent_interim_id for n in members}) > 1:
+        shown = ", ".join(n.stable_id or "" for n in members)
+        problems.append(Problem("equivalent_parents_differ", shown, "a group's nodes must share one parent"))
+    return problems
+
+
+def equivalence_groups(
+    owner_file: Mapping[str, Any], nodes: Mapping[str, Node], actors: Sequence[Node]
+) -> tuple[tuple[tuple[str, ...], ...], list[Problem]]:
+    """The owner's `equivalent` groups as interim IDs; none on any problem."""
+    groups, problems, seen = [], [], set()
+    by_interim = {node.interim_id: node for node in actors}
+    for number, group in enumerate((owner_file.get("equivalent") or {}).get("groups", []), start=1):
+        members, found = _group_nodes(group, number, nodes)
+        found += _group_problems(members, by_interim, seen) if not found else []
+        seen |= {node.interim_id for node in members}
+        problems += found
+        groups.append(tuple(node.interim_id for node in members))
+    return (() if problems else tuple(groups)), problems
 
 
 def is_compound(field_name: str, value: object, rules: Mapping[str, Any]) -> bool:

@@ -21,7 +21,7 @@ from extraction_fixture import (
 )
 
 from landrelease_llm.extraction import crosswalk as xw
-from landrelease_llm.extraction.concepts import Node, concept_lists, nodes_of, read_stable_ids
+from landrelease_llm.extraction.concepts import Node, by_stable_id, concept_lists, nodes_of, read_stable_ids
 from landrelease_llm.extraction.corpus import Record
 from landrelease_llm.ontology.importer import load_ontology
 from landrelease_llm.ontology.workbook import read_workbook
@@ -255,3 +255,95 @@ def test_compound_values_are_those_with_a_comma_compared_with_chms_marked_rows(t
     ]
     comparison = xw.compare_compound(records, sheet, extraction_rules())
     assert comparison == xw.CompoundComparison(2, 3, ("Air strike, IED",), ())
+
+
+# Extensions and equivalences (owner, 2026-10-14)
+
+
+def _extension(value: str, *targets: object) -> dict:
+    return {"value": value, "extends": True, "targets": list(targets), "origin": "owner"}
+
+
+GANG, GROUP_X = {"stable_id": "A-4", "label": "gang"}, {"stable_id": "A-5", "label": "groupX"}
+
+
+def test_an_extension_adds_targets_to_chms_entry_and_is_no_conflict(nodes: dict[str, Node], tmp_path: Path) -> None:
+    owner_file = owner_crosswalk()
+    owner_file["fields"]["intendedTarget"]["entries"].append(_extension("Soldiers", GANG, GROUP_X))
+    chm, _, _ = _chm(nodes, tmp_path)
+    owner, owner_problems = xw.owner_entries(owner_file, nodes, None)
+    merged, problems = xw.merge(chm, owner)
+    assert owner_problems == problems == []
+    entry, ids = merged.lookup("intendedTarget", "Soldiers"), by_stable_id(nodes)
+    assert (entry.origin, entry.targets) == ("chm", (ids["A-2"].interim_id,))
+    assert entry.extended == (ids["A-4"].interim_id, ids["A-5"].interim_id)
+    assert entry.all_targets == (ids["A-2"].interim_id, ids["A-4"].interim_id, ids["A-5"].interim_id)
+    assert merged.chm_only().lookup("intendedTarget", "Soldiers").all_targets == (ids["A-2"].interim_id,)
+
+
+def test_an_extension_without_a_chm_entry_or_whose_target_is_no_node_is_a_problem(
+    nodes: dict[str, Node], tmp_path: Path
+) -> None:
+    owner_file = owner_crosswalk()
+    owner_file["fields"]["intendedTarget"]["entries"] += [
+        _extension("Nobody", GANG),  # CHM's sheet has no such value
+        _extension("Soldiers", "no_reference"),
+        _extension("Soldiers ", {"stable_id": "A-4", "label": "localGang"}),
+    ]
+    owner_file["fields"]["perpetratorGroup"]["entries"].append(_extension("unknown", GANG))  # the owner's own entry
+    chm, _, _ = _chm(nodes, tmp_path)
+    owner, owner_problems = xw.owner_entries(owner_file, nodes, None)
+    _, problems = xw.merge(chm, owner)
+    assert [(p.kind, p.subject) for p in owner_problems] == [
+        ("extension_not_node", "intendedTarget 'Soldiers'"),
+        ("label_changed", "A-4"),
+    ]
+    assert [(p.kind, p.subject) for p in problems] == [
+        ("extends_nothing", "perpetratorGroup 'unknown'"),
+        ("extends_nothing", "intendedTarget 'Nobody'"),
+    ]
+
+
+def test_an_extension_given_twice_for_one_value_is_a_problem(nodes: dict[str, Node], tmp_path: Path) -> None:
+    owner_file = owner_crosswalk()
+    owner_file["fields"]["intendedTarget"]["entries"] += [_extension("Soldiers", GANG), _extension("Soldiers", GANG)]
+    owner, _ = xw.owner_entries(owner_file, nodes, None)
+    _, problems = xw.merge(_chm(nodes, tmp_path)[0], owner)
+    assert [(p.kind, p.subject) for p in problems] == [("repeated", "intendedTarget 'Soldiers'")]
+
+
+def _actors(nodes: dict[str, Node]) -> tuple[Node, ...]:
+    return concept_lists(concepts_file(), nodes)["target"].nodes
+
+
+def test_equivalent_nodes_map_to_their_groups_first(nodes: dict[str, Node]) -> None:
+    groups, problems = xw.equivalence_groups({"equivalent": {"groups": [[GROUP_X, GANG]]}}, nodes, _actors(nodes))
+    ids = by_stable_id(nodes)
+    assert (problems, groups) == ([], ((ids["A-5"].interim_id, ids["A-4"].interim_id),))
+    crosswalk = xw.Crosswalk(groups=groups)
+    assert crosswalk.canonical(ids["A-4"].interim_id) == ids["A-5"].interim_id
+    assert crosswalk.canonical(ids["A-2"].interim_id) == ids["A-2"].interim_id
+    assert crosswalk.chm_only().canonical(ids["A-4"].interim_id) == ids["A-4"].interim_id
+    assert xw.equivalence_groups(owner_crosswalk(), nodes, _actors(nodes)) == ((), [])
+
+
+def test_an_equivalence_outside_the_actor_list_in_two_groups_or_across_parents_is_a_problem(
+    nodes: dict[str, Node],
+) -> None:
+    groups = [
+        [GANG, GROUP_X],
+        [GANG, {"stable_id": "A-2", "label": "army"}],  # A-4 again
+        [{"stable_id": "A-3", "label": "armyNorth"}, {"stable_id": "A-1", "label": "actor"}],  # parents differ
+        [{"stable_id": "E-5", "label": "ied"}, {"stable_id": "E-8", "label": "mineIncident"}],  # not actors
+        [{"stable_id": "A-9", "label": "nobody"}, "no_reference"],
+    ]
+    found, problems = xw.equivalence_groups({"equivalent": {"groups": groups}}, nodes, _actors(nodes))
+    assert found == ()
+    assert [(p.kind, p.subject) for p in problems] == [
+        ("equivalent_repeated", "A-4"),
+        ("equivalent_parents_differ", "A-3, A-1"),
+        ("equivalent_not_in_list", "E-5"),
+        ("equivalent_not_in_list", "E-8"),
+        ("stable_id_missing", "A-9"),
+        ("equivalent_not_node", "group 5"),
+    ]

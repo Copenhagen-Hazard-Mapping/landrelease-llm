@@ -6,8 +6,9 @@
 The tree with both IDs and the concept lists; the gazetteer with the owner's district table; the corpus; CHM's
 crosswalk and the owner's merged; the checks' settings, the reply schema and the prompt's fixed part; and the SHA-256
 of every input file. **Anything the check command lists as stopping a run refuses here** (`RunRefused`): a named
-node missing or relabelled, a list node without a stable ID, a crosswalk entry that does not resolve, a value in
-both files, an AOAV value neither file covers, a province alias or district table problem.
+node missing or relabelled, a list node without a stable ID, a crosswalk entry that does not resolve, an extension
+or an equivalence group the owner's file gets wrong, a value in both files, an AOAV value neither file covers, a
+province alias or district table problem.
 
 The reference fields are read here only to check that every AOAV value is covered; nothing of them reaches the model
 or the gazetteer. Nothing is written and nothing connects to Ollama.
@@ -132,7 +133,9 @@ def _crosswalk(
     province_ids = (rules["reference"]["province"], {unit.area_id for unit in provinces})
     mine, owner_problems = xw.owner_entries(owner, nodes, province_ids)
     merged, merge_problems = xw.merge(chm, mine)
-    refuse_if_any(problems + owner_problems + merge_problems)
+    actors = [node for name in xw.EQUIVALENT_FIELDS for node in lists[name].nodes]
+    merged.groups, group_problems = xw.equivalence_groups(owner, nodes, actors)
+    refuse_if_any(problems + owner_problems + merge_problems + group_problems)
     refuse_if_any(xw.uncovered_problems(xw.uncovered(merged, records, rules)))
     return merged
 

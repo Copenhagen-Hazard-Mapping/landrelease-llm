@@ -352,3 +352,15 @@ def test_env_example_names_every_extraction_key() -> None:
     keys = [paths.CORPUS_KEY, paths.ONTOLOGY_DIR_KEY, paths.CONCEPTS_KEY, paths.CROSSWALK_KEY]
     keys += [paths.ADM1_KEY, paths.ADM2_KEY, paths.DISTRICTS_KEY, paths.OUTPUT_DIR_KEY]
     assert [key for key in keys if f"\n{key}=" not in text] == []
+
+
+def test_an_equivalence_problem_fails_the_check(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    inputs = _setup(tmp_path)
+    owner = {
+        **owner_crosswalk(),
+        "equivalent": {"groups": [[{"stable_id": "A-3", "label": "armyNorth"}, {"stable_id": "A-4", "label": "gang"}]]},
+    }
+    inputs.crosswalk_file.write_text(json.dumps(owner), encoding="utf-8")
+    code, text = _run(inputs, caplog)
+    assert code == 1
+    assert "equivalent_parents_differ: A-3, A-4" in text

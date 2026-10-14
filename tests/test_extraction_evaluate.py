@@ -13,7 +13,7 @@ from typing import Any
 
 import extraction_ollama
 import pytest
-from extraction_fixture import ONTOLOGY_RULES, answer, model_reply, write_inputs
+from extraction_fixture import ONTOLOGY_RULES, answer, model_reply, owner_crosswalk, write_inputs
 from extraction_ollama import TEXTS, FakeOllama, corpus, run_rules
 
 from landrelease_llm.extraction import __main__ as command
@@ -21,6 +21,7 @@ from landrelease_llm.extraction import paths
 from landrelease_llm.extraction.disagreements import draw
 from landrelease_llm.extraction.evaluate import compare_runs, evaluate
 from landrelease_llm.extraction.problems import RunRefused
+from landrelease_llm.extraction.review import REVIEW_COLUMNS, no_match_counts
 from landrelease_llm.extraction.run import all_selection, sample_selection, start_run
 from landrelease_llm.extraction.scoring import Item
 from landrelease_llm.extraction.setup import RunInputs, Setup, prepare
@@ -260,3 +261,158 @@ def test_the_evaluate_command_needs_a_code_revision_and_a_run() -> None:
         with pytest.raises(SystemExit) as stopped:
             command.main(argv)
         assert stopped.value.code == 2
+
+
+# The sample evaluated (owner, 2026-10-14): extensions, equivalences, the perpetrator table, legacy by weapon type,
+# the signed count differences, the owner's two review files.
+
+ARMY, GANG, GROUP_X = (
+    {"stable_id": s, "label": label} for s, label in (("A-2", "army"), ("A-4", "gang"), ("A-5", "groupX"))
+)
+
+
+def _reference_setup(tmp_path: Path, owner: dict[str, Any]) -> Setup:
+    inputs = write_inputs(tmp_path, corpus())
+    inputs["crosswalk_file"].write_text(json.dumps(owner), encoding="utf-8")
+    return prepare(RunInputs(**inputs), run_rules(), ONTOLOGY_RULES, [])
+
+
+def _extended() -> dict[str, Any]:
+    """Soldiers (CHM: army) extended with gang; groupX and gang one actor."""
+    owner = owner_crosswalk()
+    extension = {"value": "Soldiers", "extends": True, "targets": [GANG], "origin": "owner"}
+    owner["fields"]["intendedTarget"]["entries"].append(extension)
+    return {**owner, "equivalent": {"groups": [[GROUP_X, GANG]]}}
+
+
+def _reply(monkeypatch: pytest.MonkeyPatch, key: str, **fields: Any) -> None:
+    monkeypatch.setitem(extraction_ollama.REPLIES, TEXTS[key], {**extraction_ollama.REPLIES[TEXTS[key]], **fields})
+
+
+def test_extensions_and_equivalences_score_the_target_and_perpetrator_and_chms_entries_stay_chms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _reply(monkeypatch, "R-2", perpetrator=answer("A-4", "An air strike"))  # reference Group X: A-5, one with A-4
+    _reply(monkeypatch, "R-4", target=answer("A-4", "a shepherd"))  # reference Soldiers: army, extended with gang
+    setup = _reference_setup(tmp_path, _extended())
+    run_dir = _run_all(setup)
+    evaluate(setup, [run_dir], "rev1")
+    metrics = _metrics(run_dir)
+    stratum = metrics["strata"]["all"]
+    assert (stratum["fields"]["target"]["scored"], stratum["fields"]["target"]["accuracy"]) == (2, 1.0)  # R-1, R-4
+    assert (stratum["chm_entries"]["target"]["scored"], stratum["chm_entries"]["target"]["accuracy"]) == (2, 0.5)
+    assert stratum["fields"]["perpetrator"]["correct"]["count"] == 1  # R-2
+    assert stratum["chm_entries"]["perpetrator"]["scored"] == 0  # R-2's Group X is the owner's entry
+    assert stratum["target_confusion"] == [  # the extended entry's targets, then the answer
+        {"reference": "A-2, A-5", "model": "A-2", "count": 1},
+        {"reference": "A-2, A-5", "model": "A-5", "count": 1},
+        {"reference": "A-2, A-5", "model": "unresolved", "count": 1},
+    ]
+    assert stratum["perpetrator_confusion"] == [  # R-1 Northern army; R-2, R-3 (failed), R-4 Group X
+        {"reference": "A-3", "model": "unresolved", "count": 1},
+        {"reference": "A-5", "model": "A-5", "count": 1},
+        {"reference": "A-5", "model": "unresolved", "count": 2},
+    ]
+    assert metrics["reference"]["equivalent"] == [["A-5", "A-4"]]
+
+
+def test_a_crosswalk_changed_since_the_run_does_not_block_evaluate_and_both_hashes_are_kept(tmp_path: Path) -> None:
+    setup = _setup(tmp_path)
+    run_dir = _run_all(setup)
+    setup.inputs.crosswalk_file.write_text(json.dumps(_extended()), encoding="utf-8")
+    changed = prepare(setup.inputs, run_rules(), ONTOLOGY_RULES, [])
+    evaluate(changed, [run_dir], "rev2")
+    metrics = _metrics(run_dir)
+    assert (metrics["reference"]["crosswalk_sha256"], metrics["reference"]["run_crosswalk_sha256"]) == (
+        changed.hashes["crosswalk"],
+        setup.hashes["crosswalk"],
+    )
+    assert changed.hashes["crosswalk"] != setup.hashes["crosswalk"]
+    assert metrics["inputs_differ"] == ["crosswalk"]
+
+
+def test_an_equivalence_problem_refuses_the_setup(tmp_path: Path) -> None:
+    owner = {**owner_crosswalk(), "equivalent": {"groups": [[ARMY, {"stable_id": "A-3", "label": "armyNorth"}]]}}
+    with pytest.raises(RunRefused) as refused:
+        _reference_setup(tmp_path, owner)
+    assert [p.kind for p in refused.value.problems] == ["equivalent_parents_differ"]
+
+
+def test_legacy_ordnance_is_split_by_the_reference_weapon_type(evaluated: tuple[Path, dict[str, Any], Setup]) -> None:
+    _, metrics, _ = evaluated
+    none = {"yes": 0, "no": 0, "unclear": 0}
+    # R-1 IED: no, no; R-3 IED: no, failed; R-2 Air strike: no, no; R-4 Mine: yes, yes.
+    assert metrics["strata"]["all"]["legacy_ordnance_by_weapon_type"] == {
+        "E-4": {"yes": none, "no": {"yes": 0, "no": 1, "unclear": 0}},
+        "E-5": {"yes": none, "no": {"yes": 0, "no": 1, "unclear": 1}},
+        "E-8": {"yes": {"yes": 1, "no": 0, "unclear": 0}, "no": none},
+    }
+    assert metrics["strata"]["mine"]["legacy_ordnance_by_weapon_type"].keys() == {"E-8"}
+
+
+def test_wrong_counts_and_totals_give_their_signed_differences(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    one = {**extraction_ollama.REFERENCES["R-1"], "civiliansKilled": 0, "armedKilled": 3}
+    four = {**extraction_ollama.REFERENCES["R-4"], "civiliansInjured": 0, "armedInjured": 0}
+    monkeypatch.setitem(extraction_ollama.REFERENCES, "R-1", one)
+    monkeypatch.setitem(extraction_ollama.REFERENCES, "R-4", four)
+    _reply(monkeypatch, "R-1", killed_total=answer(2, "killed two soldiers"))
+    setup = _setup(tmp_path)
+    run_dir = _run_all(setup)
+    evaluate(setup, [run_dir], "rev1")
+    fields = _metrics(run_dir)["strata"]["all"]["fields"]
+    assert fields["armed_killed"]["wrong_differences"] == {"-1": 1}  # R-1: the model 2, the reference 3
+    assert fields["killed_total"]["wrong_differences"] == {"-1": 1}  # R-1: 2 against 0 + 3
+    assert fields["civilians_injured"]["wrong_differences"] == {"+1": 1}  # R-4: 1 against 0
+    assert fields["civilians_killed"]["wrong_differences"] == {}  # R-1: the model null
+
+
+def _rows(path: Path) -> list[dict[str, str]]:
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def test_review_csv_holds_legacy_no_answered_yes_and_every_wrong_perpetrator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _reply(monkeypatch, "R-1", legacy_ordnance=answer("yes", "A roadside bomb"), perpetrator=answer("A-4", "soldiers"))
+    _reply(monkeypatch, "R-2", perpetrator=answer("A-4", "An air strike", "low"))  # Group X: one with gang, correct
+    setup = _reference_setup(tmp_path, _extended())
+    run_dir = _run_all(setup)
+    with caplog.at_level("INFO", "landrelease_llm.extraction.evaluate"):
+        evaluate(setup, [run_dir], "rev1")
+    rows = _rows(run_dir / "review.csv")
+    assert [(r["event_id"], r["stratum"], r["field"], r["reference"], r["model"]) for r in rows] == [
+        ("R-1", "all; other", "perpetrator", "A-3 armyNorth", "A-5 groupX"),  # gang, one with groupX
+        ("R-1", "all; other", "legacy_ordnance", "no", "yes"),
+    ]
+    assert [(r["confidence"], r["reference_weapon_type"], r["evidence"]) for r in rows] == [
+        ("high", "E-5", "soldiers"),
+        ("high", "E-5", "A roadside bomb"),
+    ]
+    assert (rows[0]["source"], list(rows[0])[:8]) == (SOURCE, list(REVIEW_COLUMNS))
+    assert _metrics(run_dir)["owner_files"] == {"review.csv": 2, "no_match_places.csv": 0}
+    assert all(word not in caplog.text for word in ("roadside", "soldiers", "armyNorth"))
+
+
+def test_no_match_places_csv_counts_each_place_and_province_as_written_that_matched_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _reply(monkeypatch, "R-4", place_as_written=answer("shepherd", "shepherd"))  # Southland still resolves
+    _reply(monkeypatch, "R-2", province_as_written=answer("Harbour", "Harbour"))  # a district, not a province
+    setup = _setup(tmp_path)
+    run_dir = _run_all(setup)
+    evaluate(setup, [run_dir], "rev1")
+    rows = _rows(run_dir / "no_match_places.csv")
+    assert [(r["field"], r["as_written"], r["count"]) for r in rows] == [
+        ("place_as_written", "shepherd", "1"),
+        ("province_as_written", "Harbour", "1"),
+    ]
+    assert (rows[0]["source"], _metrics(run_dir)["owner_files"]["no_match_places.csv"]) == (SOURCE, 2)
+
+
+def test_the_same_text_matching_nothing_is_counted_once_with_its_records(tmp_path: Path) -> None:
+    setup = _setup(tmp_path)
+    written = {"place_as_written": {"value": "Atlantis"}, "province_as_written": {"value": "Northland"}}
+    lines = [{"status": "extracted", "fields": written}] * 2 + [{"status": "failed", "fields": {}}]
+    lines.append({"status": "extracted", "fields": {"place_as_written": {"value": "Old Town"}}})
+    assert no_match_counts(lines, setup.context.gazetteer) == {("place_as_written", "Atlantis"): 2}

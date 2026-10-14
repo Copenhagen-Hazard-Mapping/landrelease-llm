@@ -216,6 +216,17 @@ def _among(gazetteer: Gazetteer, candidates: Sequence[Unit], province_text: str 
     return Resolution(UNRESOLVED, AMBIGUOUS, candidates=len(kept) or len(candidates))
 
 
+def known_place(gazetteer: Gazetteer, text: str) -> bool:
+    """A place as written that names a district or a province."""
+    return (
+        bool(gazetteer.districts.get(normalise_name(text, gazetteer.names))) or _province(gazetteer, text) is not None
+    )
+
+
+def known_province(gazetteer: Gazetteer, text: str) -> bool:
+    return _province(gazetteer, text) is not None
+
+
 def resolve(gazetteer: Gazetteer, place: str | None, province_text: str | None) -> Resolution:
     """The place as written and the province as written, resolved to a district or a province, or a reason."""
     candidates = gazetteer.districts.get(normalise_name(place, gazetteer.names), []) if place else []

@@ -10,7 +10,9 @@
 - **The model's answer** is the run's final value; one left unresolved, null or unclear keeps its reason, and a failed
   record's reason is `failed`.
 - **Concept fields** where both answer: `correct` at or below any of the targets; `more_general` above at least one
-  and at or below none, at the list's top noted; `wrong` otherwise.
+  and at or below none, at the list's top noted; `wrong` otherwise. The targets include an owner extension's; for
+  target and perpetrator every node of an equivalence group, the reference's and the model's alike, is its group's
+  first before the test (owner, 2026-10-14). `chm_context` scores CHM's entries alone, without either.
 - **`legacy_ordnance`** is `yes` or `no` against `unexploded` crosswalked; **counts** are exact or not, within 1
   noted; **totals** against the sum of their two reference counts, no reference when either is null; **the
   province** is the resolved one (an ADM2 unit's from the owner's table) against the crosswalked `admin1`.
@@ -20,7 +22,7 @@ evidence the run already holds. Nothing here writes a file.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from landrelease_llm.extraction import crosswalk as xw
@@ -95,6 +97,23 @@ def scoring_context(setup: Any) -> ScoringContext:
     )
 
 
+def chm_context(context: ScoringContext) -> ScoringContext:
+    """The same, but CHM's entries without the owner's extensions, and no equivalences."""
+    return replace(context, crosswalk=context.crosswalk.chm_only())
+
+
+def _same(context: ScoringContext, name: str, node: Node) -> Node:
+    """An equivalent node as its group's first, for the fields the groups serve."""
+    return context.nodes[context.crosswalk.canonical(node.interim_id)] if name in xw.EQUIVALENT_FIELDS else node
+
+
+def _targets(context: ScoringContext, name: str, entry: xw.Entry | None, reason: str | None) -> list[Node]:
+    if entry is None or reason:
+        return []
+    found = (_same(context, name, context.nodes[target]) for target in entry.all_targets)
+    return list({node.interim_id: node for node in found}.values())
+
+
 def shown(node: Node) -> str:
     return f"{node.stable_id} {node.label}"
 
@@ -129,7 +148,7 @@ def _entry(context: ScoringContext, name: str, record: Record) -> tuple[xw.Entry
 def _activation_entry(context: ScoringContext, record: Record) -> tuple[xw.Entry | None, str | None]:
     """Activation's reference: out of scope unless the weapon value maps at or below the activation scope."""
     weapon, reason = _entry(context, "weapon_type", record)
-    targets = [context.nodes[target] for target in weapon.targets] if weapon and not reason else []
+    targets = _targets(context, "weapon_type", weapon, reason)
     if not targets or not all(at_or_below(node, context.activation_scope) for node in targets):
         return _entry(context, "activation", record)[0], OUT_OF_SCOPE
     return _entry(context, "activation", record)
@@ -142,9 +161,10 @@ def _aoav(record: Record, field_name: str) -> str | None:
 
 def concept_item(line: Mapping[str, Any], record: Record, name: str, context: ScoringContext) -> Item:
     entry, reason = _activation_entry(context, record) if name == "activation" else _entry(context, name, record)
-    targets = [context.nodes[target] for target in entry.targets] if entry and not reason else []
+    targets = _targets(context, name, entry, reason)
     answer = _answer(line, name)
-    node = context.nodes.get(answer.get("interim_id") or "")
+    given = context.nodes.get(answer.get("interim_id") or "")
+    node = _same(context, name, given) if given else None
     outcome = concept_outcome(node, targets) if node and targets else None
     return Item(
         record.event_id,

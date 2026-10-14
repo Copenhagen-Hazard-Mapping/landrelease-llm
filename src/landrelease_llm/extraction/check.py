@@ -203,13 +203,18 @@ def check_crosswalk(state: CheckState, inputs: CheckInputs, concepts: Mapping, r
     provinces = (rules["reference"]["province"], {u.area_id for u in state.provinces}) if state.provinces else None
     mine, owner_problems = xw.owner_entries(owner, state.nodes, provinces)
     merged, merge_problems = xw.merge(chm, mine)
+    actors = [node for name in xw.EQUIVALENT_FIELDS for node in state.lists[name].nodes]
+    merged.groups, group_problems = xw.equivalence_groups(owner, state.nodes, actors)
     merged.fallbacks_applied = applied
+    merge_problems += group_problems
     state.problems += problems + owner_problems + merge_problems
     logger.info("== crosswalk: %s sha256 %s, %d rows with a value", sheet.file_name, sheet.sha256, len(sheet.rows))
     for (name, origin), count in sorted(Counter((e.field, e.origin) for e in merged.entries.values()).items()):
         logger.info("  %s, %s: %d entries", name, origin, count)
     for line in applied:
         logger.info("  fallback applied: %s", line)
+    extensions = sum(1 for entry in merged.entries.values() if entry.extended)
+    logger.info("  owner's extensions: %d; equivalence groups: %d", extensions, len(merged.groups))
     log_fallbacks(xw.fallback_uses(sheet, layout, scopes, owner))
     return merged if not (problems or owner_problems or merge_problems) else None
 
