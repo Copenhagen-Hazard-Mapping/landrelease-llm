@@ -17,6 +17,7 @@ from landrelease_llm.extraction.checks import check_reply
 from landrelease_llm.extraction.metrics import (
     count_metrics,
     field_metrics,
+    id_confusion,
     legacy_metrics,
     place_metrics,
     weapon_confusion,
@@ -181,6 +182,24 @@ def test_the_weapon_type_confusion_table_puts_the_uxo_block_apart(tmp_path: Path
             {"reference": "E-5 ied", "model": "unresolved", "count": 1},
         ],
     }
+
+
+def test_the_target_confusion_table_gives_stable_ids_only(tmp_path: Path) -> None:
+    def target(stable_id: str) -> dict[str, Any]:
+        return {"target": answer(stable_id, "the actor")}
+
+    cases: dict[str, Case] = {
+        "G1": ({"intendedTarget": "Soldiers"}, target("A-3")),  # correct: below A-2
+        "G2": ({"intendedTarget": "Soldiers"}, target("A-5")),  # wrong: another branch
+        "G3": ({"intendedTarget": "Soldiers"}, {}),  # unresolved
+        "G4": ({"intendedTarget": "Not reported"}, target("A-2")),  # no reference: not in the table
+    }
+    items, _, context, _ = _scored(tmp_path, cases)
+    assert id_confusion(_of(items, "target"), context) == [
+        {"reference": "A-2", "model": "A-3", "count": 1},
+        {"reference": "A-2", "model": "A-5", "count": 1},
+        {"reference": "A-2", "model": "unresolved", "count": 1},
+    ]
 
 
 def _legacy(value: str, evidence: str = "an old mine") -> dict[str, Any]:

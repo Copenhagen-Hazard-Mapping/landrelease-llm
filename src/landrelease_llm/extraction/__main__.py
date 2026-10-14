@@ -4,7 +4,7 @@
 """The extraction's commands (P5b) — run by the owner.
 
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction check [--ontology-dir DIR] [--compare DIR])
-    (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction pilot --code-revision REV)
+    (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction pilot --code-revision REV [--passes NAME...])
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction run --code-revision REV [--all]
         [--pilot PILOT_JSON])
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction run --code-revision REV --resume RUN_DIR)
@@ -17,7 +17,8 @@ corpus (`EXTRACT_CORPUS_FILE`). Exit 0: nothing stops a run; 1: something does, 
 could not be read.
 
 `pilot` and `run` read every one of those keys and write into `EXTRACT_OUTPUT_DIR`; they call Ollama on loopback.
-`pilot` runs the pilot's records with thinking off twice and on once and writes `pilot.json`; `run` the sample, or
+`pilot` runs the pilot's records with thinking off twice and on once, or the passes `--passes` names, and writes
+`pilot.json`; `run` the sample, or
 every record with `--all`, or continues a stopped run with `--resume`; `--pilot` records the pilot's report with the
 thinking choice in the manifest. Exit 0: done; 1: refused before any request, every problem listed; 2: an input
 could not be read; 3: the model refused or stopped the run (`run --resume` continues a stopped one).
@@ -58,6 +59,7 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--compare", type=Path, help="a second tree, compared with the first by stable ID")
     pilot = commands.add_parser("pilot", help="the pilot's records, thinking off twice and on once")
     pilot.add_argument("--code-revision", required=True, help="the code revision the outputs are recorded with")
+    pilot.add_argument("--passes", nargs="+", metavar="NAME", help="only these of the rules file's passes")
     run = commands.add_parser("run", help="the sample, every record (--all), or a stopped run (--resume)")
     run.add_argument("--code-revision", required=True, help="the code revision the outputs are recorded with")
     which = run.add_mutually_exclusive_group()
@@ -104,7 +106,8 @@ def _extract(arguments: argparse.Namespace, env: Mapping[str, str], ontology: tu
         logger.info("metrics written: %s", ", ".join(str(run_dir) for run_dir in written))
         return 0
     if arguments.command == "pilot":
-        logger.info("pilot written: %s", run_pilot(setup, arguments.code_revision, OllamaChatModel))
+        written = run_pilot(setup, arguments.code_revision, OllamaChatModel, arguments.passes)
+        logger.info("pilot written: %s", written)
         return 0
     if arguments.resume:
         logger.info("run resumed: %s", resume_run(setup, arguments.resume, arguments.code_revision, OllamaChatModel))

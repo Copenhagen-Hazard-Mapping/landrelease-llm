@@ -117,3 +117,20 @@ def test_the_pilot_refuses_before_any_request_without_the_report_nodes(tmp_path:
     with pytest.raises(RunRefused, match="report_node_unset: reports.uxo_block"):
         run_pilot(setup, "rev1", fake.factory())
     assert fake.bodies == [] and list((tmp_path / "runs").iterdir()) == []
+
+
+def test_the_pilot_runs_only_the_passes_named_and_still_compares_the_two_with_thinking_off(tmp_path: Path) -> None:
+    fake = FakeOllama()
+    pilot_dir = run_pilot(_setup(tmp_path), "rev1", fake.factory(), passes=("off-1", "off-2"))
+    assert sorted(path.name for path in pilot_dir.iterdir()) == ["off-1", "off-2", "pilot.json"]
+    report = json.loads((pilot_dir / "pilot.json").read_text(encoding="utf-8"))
+    assert [p["name"] for p in report["passes"]] == ["off-1", "off-2"]
+    assert report["determinism"] == {"compared": ["off-1", "off-2"], "records": 3, "byte_identical": 3}
+    assert [body["think"] for body in fake.chat_bodies()] == [False] * 6
+
+
+def test_a_pass_the_rules_file_does_not_name_is_refused_before_any_request(tmp_path: Path) -> None:
+    fake = FakeOllama()
+    with pytest.raises(ValueError, match="'off-3'"):
+        run_pilot(_setup(tmp_path), "rev1", fake.factory(), passes=("off-1", "off-3"))
+    assert fake.bodies == [] and list((tmp_path / "runs").iterdir()) == []

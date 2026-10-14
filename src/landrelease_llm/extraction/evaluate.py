@@ -36,6 +36,7 @@ from landrelease_llm.extraction.disagreements import draw, group_counts, write_d
 from landrelease_llm.extraction.metrics import (
     count_metrics,
     field_metrics,
+    id_confusion,
     legacy_metrics,
     place_metrics,
     reference_consistency,
@@ -153,6 +154,7 @@ def stratum_metrics(ids: Sequence[str], scored: Scored) -> dict[str, Any]:
         "fields": {name: _metric(name, field_items) for name, field_items in of.items()},
         "chm_entries": chm,
         "weapon_type_confusion": weapon_confusion(of["weapon_type"], scored.context, scored.uxo),
+        "target_confusion": id_confusion(of["target"], scored.context),
         "place": place_metrics([scored.lines[event_id] for event_id in present], records, scored.context),
     }
 

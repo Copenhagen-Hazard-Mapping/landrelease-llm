@@ -485,6 +485,14 @@ def test_the_pilot_command_writes_the_pilot_report(tmp_path: Path, monkeypatch: 
     assert sorted(path.name for path in pilot_dir.iterdir()) == ["off-1", "off-2", "on", "pilot.json"]
 
 
+def test_the_pilot_command_runs_the_passes_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = _inputs(tmp_path)
+    _command(monkeypatch, inputs, FakeOllama())
+    assert command.main(["pilot", "--code-revision", "rev1", "--passes", "off-1", "off-2"]) == 0
+    (pilot_dir,) = inputs.output_dir.iterdir()
+    assert sorted(path.name for path in pilot_dir.iterdir()) == ["off-1", "off-2", "pilot.json"]
+
+
 def test_all_and_resume_exclude_each_other() -> None:
     with pytest.raises(SystemExit) as stopped:
         command.main(["run", "--code-revision", "rev1", "--all", "--resume", "somewhere"])

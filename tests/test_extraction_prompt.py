@@ -95,3 +95,42 @@ def test_no_reference_field_reaches_the_request(nodes: dict[str, Node]) -> None:
     text = json.dumps(body)
     for value in ("Reference-Weapon-Q", "Reference-Group-Q", "explosiveWeapon1", "admin1", "perpetratorGroup"):
         assert value not in text
+
+
+# The owner's three instructions after the pilot (2026-10-14).
+
+
+def test_the_prompt_version_names_the_instructions_revised_after_the_pilot() -> None:
+    assert prompt.PROMPT_VERSION == "2026-10-14.2"
+
+
+def test_legacy_ordnance_no_and_yes_are_answered_with_the_words_that_show_them(nodes: dict[str, Node]) -> None:
+    fixed, _ = _fixed(nodes)
+    assert (
+        '- "no" when the description describes something used at the time, such as an attack, a bombing, an air '
+        "strike, shelling, a suicide attack, or a device planted or detonated; quote those words as evidence."
+    ) in fixed
+    assert (
+        '- "yes" when it describes ordnance left from earlier, such as a landmine, UXO, unexploded, abandoned or old '
+        "ordnance, or a device found that then went off; quote those words as evidence."
+    ) in fixed
+    assert '- "unclear" only when the description says neither.' in fixed
+
+
+def test_the_perpetrator_is_given_when_the_text_names_it_and_never_inferred_from_the_attack(
+    nodes: dict[str, Node],
+) -> None:
+    fixed, _ = _fixed(nodes)
+    assert (
+        "- perpetrator: give it when the description names the actor, or a force that identifies it: a strike the "
+        "description attributes to a named country gives that country's military; fighters of a named group give "
+        "that group. Quote those words as evidence. Never infer the perpetrator from the kind of attack alone."
+    ) in fixed
+
+
+def test_a_planted_or_vehicle_bomb_is_the_activation_scope_or_below_never_unresolved(nodes: dict[str, Node]) -> None:
+    fixed, _ = _fixed(nodes)
+    assert (
+        "- A bomb or explosive device planted, placed, hidden or detonated on the ground or in a vehicle, such as a "
+        'car bomb or a roadside bomb, is E-5 (ied) or a concept below it, never "unresolved".'
+    ) in fixed

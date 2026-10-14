@@ -85,6 +85,10 @@ def test_metrics_are_given_per_stratum_with_the_whole_run_for_all(
     assert expected | {"civilians_killed", "killed_total"} <= strata["all"]["fields"].keys()
     assert strata["all"]["chm_entries"].keys() == {"weapon_type", "target", "perpetrator"}
     assert {"uxo_block", "other"} == strata["all"]["weapon_type_confusion"].keys()
+    assert strata["all"]["target_confusion"] == [  # R-1 answered; R-3 failed, R-4 unresolved; R-2 no reference
+        {"reference": "A-2", "model": "A-2", "count": 1},
+        {"reference": "A-2", "model": "unresolved", "count": 2},
+    ]
     assert strata["all"]["fields"]["legacy_ordnance"]["table"]["yes"] == {"yes": 1, "no": 0, "unclear": 0}  # R-4
     assert strata["all"]["place"]["levels"] == {"ADM1": 1, "ADM2": 2}
     assert metrics["corpus"]["reference_consistency"]["n"] == 4

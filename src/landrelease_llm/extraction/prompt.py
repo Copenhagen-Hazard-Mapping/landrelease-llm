@@ -9,7 +9,12 @@
 - **The lists:** each entry its stable ID, label and short description. A list serving several fields is given once
   and named by each (the actor list, for target and perpetrator).
 - **Activation for IEDs only:** the instructions name the activation scope's node; for any other weapon type the
-  model is told to give `unresolved`.
+  model is told to give `unresolved`. A bomb planted, placed, hidden or detonated on the ground or in a vehicle is
+  that node or below it, never `unresolved` (owner, 2026-10-14, after the pilot).
+- **Evidence for an absence** (owner, 2026-10-14): `legacy_ordnance` `no` is answered with the words that show use at
+  the time, `yes` with those that show ordnance left from earlier, `unclear` only when the text says neither. The
+  perpetrator is given when the text names it or a force that identifies it, never inferred from the kind of attack.
+  The examples stay generic, since country is a parameter.
 
 The model is not told AOAV's coding rule that casualties are civilian unless stated otherwise. `PROMPT_VERSION`
 changes with every change to the instructions. Pure functions: no model call, no check of the reply.
@@ -21,7 +26,7 @@ from landrelease_llm.answer.llm import Message
 from landrelease_llm.extraction.concepts import ConceptList, Node
 from landrelease_llm.extraction.schema import CONCEPT_FIELDS
 
-PROMPT_VERSION = "2026-10-14.1"
+PROMPT_VERSION = "2026-10-14.2"
 INSTRUCTIONS = """\
 You read one short description of an explosive-violence incident and fill in a JSON object. Use only what the \
 description says; add nothing from your own knowledge.
@@ -39,13 +44,21 @@ below, or "unresolved".
 never a sibling.
 - When the description says no more than a general kind, such as "an explosive device", give the broader concept.
 - Give "unresolved" only when no concept in the list fits.
+- A bomb or explosive device planted, placed, hidden or detonated on the ground or in a vehicle, such as a car bomb \
+or a roadside bomb, is {scope_id} ({scope_label}) or a concept below it, never "unresolved".
 - activation applies only when weapon_type is {scope_id} ({scope_label}) or a concept below it; for any other weapon \
 type give "unresolved".
 - target is who or what the attack was aimed at; perpetrator is who carried it out.
+- perpetrator: give it when the description names the actor, or a force that identifies it: a strike the \
+description attributes to a named country gives that country's military; fighters of a named group give that group. \
+Quote those words as evidence. Never infer the perpetrator from the kind of attack alone.
 
-legacy_ordnance: "yes" when ordnance left from earlier, such as a landmine or unexploded or abandoned ordnance, \
-caused the harm; "no" when the description shows that the harm came from something used at the time; "unclear" \
-otherwise.
+legacy_ordnance: did ordnance left from earlier cause the harm?
+- "no" when the description describes something used at the time, such as an attack, a bombing, an air strike, \
+shelling, a suicide attack, or a device planted or detonated; quote those words as evidence.
+- "yes" when it describes ordnance left from earlier, such as a landmine, UXO, unexploded, abandoned or old \
+ordnance, or a device found that then went off; quote those words as evidence.
+- "unclear" only when the description says neither.
 
 Casualties:
 - civilians_killed, civilians_injured, armed_killed and armed_injured: numbers the description gives for civilians, \

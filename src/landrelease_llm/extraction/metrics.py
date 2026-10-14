@@ -11,7 +11,8 @@
 - **`legacy_ordnance`** adds the 2 × 3 table (reference `yes`/`no` against the model's `yes`/`no`/`unclear`), recall
   for `yes` over every reference `yes` (an `unclear` counts as not found) and precision over the model's `yes`.
 - **The weapon-type confusion table**, reference against model, `unresolved` as its own column, the reference values
-  mapped at or below the uxo block's node apart.
+  mapped at or below the uxo block's node apart; **the target's** the same by stable IDs only, without a block
+  (owner, 2026-10-14).
 - **The place:** the levels resolved to; *in the district*, whether the record's point lies in the resolved ADM2
   unit, for records resolved to a district only; and the reference's own consistency, the crosswalked `admin1`
   against the ADM1 polygon holding the point, a property of the reference, not of the model. The point serves only
@@ -118,6 +119,16 @@ def weapon_confusion(items: Sequence[Item], context: ScoringContext, uxo: Node) 
         "uxo_block": _confusion([pair for block, pair in pairs if block]),
         "other": _confusion([pair for block, pair in pairs if not block]),
     }
+
+
+def id_confusion(items: Sequence[Item], context: ScoringContext) -> list[dict[str, Any]]:
+    """Reference against model by stable IDs only, over the records with a reference; `unresolved` its own column."""
+    referenced = [item for item in items if item.reference is not None]
+    pairs = [
+        (", ".join(str(context.nodes[target].stable_id) for target in item.reference_ids), item.model_id or UNRESOLVED)
+        for item in referenced
+    ]
+    return _confusion(pairs)
 
 
 def _points(records: Sequence[Record]) -> np.ndarray:

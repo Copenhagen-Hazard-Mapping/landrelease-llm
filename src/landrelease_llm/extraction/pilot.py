@@ -5,7 +5,8 @@
 
 - **The records:** `pilot.size` of those outside the sample, drawn with the pilot's own seed (rules file).
 - **The passes** (rules file, `pilot.passes`): each a run of its own in `<EXTRACT_OUTPUT_DIR>/pilot-<run ID>/<pass>`,
-  with the thinking switch the pass names and every other setting the rules file's.
+  with the thinking switch the pass names and every other setting the rules file's. A re-pilot may name some of them
+  (`--passes off-1 off-2`, owner, 2026-10-14); a name the rules file does not hold is refused before any request.
 - **`pilot.json`** beside them: per pass, the time per record (median, maximum), the failed count, and
   `prompt_eval_count` and `prompt_eval_duration` for the first call against the later ones, which shows whether
   Ollama reuses the prefix; the byte-identical replies of the first two passes with thinking off; the air-strike
@@ -153,24 +154,36 @@ def air_strikes(
     return {"uxo_block": _named(uxo), "air_strike": _named(air), "records": records, "counts": counts}
 
 
-def run_pilot(setup: Setup, revision: str, chat_model: ModelFactory) -> Path:
-    """Every pass of the pilot, then `pilot.json`; refused before any request without the report's nodes."""
+def chosen_passes(setup: Setup, names: Sequence[str] | None) -> list[Mapping[str, Any]]:
+    """The rules file's passes named by `names`, in the rules file's order; all of them for None."""
+    passes = setup.rules["pilot"]["passes"]
+    unknown = [name for name in names or () if name not in {entry["name"] for entry in passes}]
+    if unknown:
+        known = ", ".join(entry["name"] for entry in passes)
+        raise ValueError(f"pilot passes {', '.join(map(repr, unknown))}: the rules file names {known}")
+    return [entry for entry in passes if names is None or entry["name"] in names]
+
+
+def run_pilot(setup: Setup, revision: str, chat_model: ModelFactory, passes: Sequence[str] | None = None) -> Path:
+    """The pilot's passes, all or those named, then `pilot.json`; refused before any request without the report's
+    nodes or with a pass the rules file does not name."""
     uxo, air = report_nodes(setup)
+    chosen = chosen_passes(setup, passes)
     selection, identifier = pilot_selection(setup), f"pilot-{run_id(revision)}"
-    pilot_dir, passes = setup.inputs.output_dir / identifier, []
-    for entry in setup.rules["pilot"]["passes"]:
+    pilot_dir, done = setup.inputs.output_dir / identifier, []
+    for entry in chosen:
         pass_setup = replace(setup, rules={**setup.rules, "think": entry["think"]})
         run_dir = pilot_dir / entry["name"]
         execute(pass_setup, selection, revision, run_dir, f"{identifier}-{entry['name']}", chat_model)
-        passes.append((entry["name"], entry["think"], run_dir))
+        done.append((entry["name"], entry["think"], run_dir))
     report = {
         "pilot_id": identifier,
         "code_revision": revision,
         "seed": selection.detail["seed"],
         "records": list(selection.ids),
-        "passes": [pass_entry(*entry) for entry in passes],
-        "determinism": determinism(passes),
-        "air_strikes": air_strikes(setup, selection, passes, uxo, air),
+        "passes": [pass_entry(*entry) for entry in done],
+        "determinism": determinism(done),
+        "air_strikes": air_strikes(setup, selection, done, uxo, air),
         "accuracy": "per field from the evaluate command, over the pass directories",
     }
     write_json(pilot_dir / REPORT, stamped(report, setup.source, setup.workbooks))

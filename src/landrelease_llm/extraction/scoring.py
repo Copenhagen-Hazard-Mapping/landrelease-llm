@@ -41,7 +41,8 @@ YES_NO = ("yes", "no")
 class Item:
     """One field of one record. `reference` and `model` are shown values, None without one, each then with its
     reason; `outcome` is set only when both answer. `reference_value` is the AOAV value; `reference_ids` the targets'
-    interim IDs (concept fields); `within_one` and `reference_zero` serve the counts."""
+    interim IDs and `model_id` the model's stable ID (concept fields); `within_one` and `reference_zero` serve the
+    counts."""
 
     event_id: str
     field: str
@@ -58,6 +59,7 @@ class Item:
     reference_zero: bool | None = None
     reference_value: str | None = None
     reference_ids: tuple[str, ...] = ()
+    model_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +160,7 @@ def concept_item(line: Mapping[str, Any], record: Record, name: str, context: Sc
         at_top=outcome == MORE_GENERAL and node is not None and node.interim_id in context.tops[name],
         reference_value=_aoav(record, context.rules["reference"][name]),
         reference_ids=tuple(target.interim_id for target in targets),
+        model_id=node.stable_id if node else None,
     )
 
 
