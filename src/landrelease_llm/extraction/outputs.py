@@ -13,8 +13,8 @@
 - **Every file carries the attribution and every workbook's SHA-256:** keys in the JSON files and on every line of the
   JSON-lines files; the `source` and `ontology_sha256` (`file=hash` pairs joined by `;`) columns in the CSV.
 
-A failed record keeps its row: concepts `unresolved`, `legacy_ordnance` `unclear`, counts empty, the place
-unresolved with reason `failed` (session's proposal, 2026-10-14). Nothing here calls the model or checks a value.
+A failed record keeps its row, with `status` `failed` (owner, 2026-10-14): concepts `unresolved`, `legacy_ordnance`
+`unclear`, counts empty, the place unresolved without a place reason. Nothing here calls the model or checks a value.
 """
 
 import csv
@@ -42,6 +42,7 @@ VALUE_FIELDS = (*CONCEPT_FIELDS, LEGACY, *COUNT_FIELDS)  # the fields with a con
 COLUMNS = (
     "event_id",
     "run_id",
+    "status",
     *CONCEPT_FIELDS,
     *(f"{name}_stable_id" for name in CONCEPT_FIELDS),
     *(f"{name}_label" for name in CONCEPT_FIELDS),
@@ -118,7 +119,7 @@ def failed_line(event_id: str, run_id: str, error: str) -> dict[str, Any]:
         "status": FAILED,
         "error": error,
         "fields": {},
-        "place": {"status": UNRESOLVED, "reason": FAILED},
+        "place": {"status": UNRESOLVED, "reason": None},
         "event_class": None,
         "event_class_confidence": None,
     }
@@ -147,7 +148,8 @@ def _concept_cells(fields: Mapping[str, Any]) -> dict[str, object]:
 
 def csv_row(line: Mapping[str, Any], workbooks: Mapping[str, str], source: str) -> dict[str, object]:
     fields, place = line["fields"], line["place"]
-    row: dict[str, object] = {"event_id": line["event_id"], "run_id": line["run_id"], **_concept_cells(fields)}
+    row: dict[str, object] = {"event_id": line["event_id"], "run_id": line["run_id"], "status": line["status"]}
+    row |= _concept_cells(fields)
     row[LEGACY] = (fields.get(LEGACY) or {}).get("value") or UNCLEAR
     row |= {name: _cell((fields.get(name) or {}).get("value")) for name in COUNT_FIELDS}
     row["event_class"] = _cell(line["event_class"])

@@ -80,6 +80,15 @@ def read_units(path: Path, level: str, rules: Mapping[str, Any]) -> list[Unit]:
     return units
 
 
+def holders(units: Sequence[Unit], points: np.ndarray) -> list[str | None]:
+    """Per (longitude, latitude) row of `points`, the ID of the first unit holding it, None when none does."""
+    found: list[str | None] = [None] * len(points)
+    for unit in units:
+        for index in np.flatnonzero(contains(unit.rings, points)):
+            found[index] = found[index] or unit.area_id
+    return found
+
+
 def district_provinces(
     districts: Sequence[Unit], provinces: Sequence[Unit], fractions: Sequence[float]
 ) -> dict[str, str | None]:

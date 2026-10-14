@@ -27,6 +27,7 @@ from landrelease_llm.extraction.setup import RunInputs, Setup, prepare
 COLUMNS = [
     "event_id",
     "run_id",
+    "status",
     "weapon_type",
     "activation",
     "target",
@@ -134,7 +135,7 @@ def test_extraction_csv_has_the_columns_in_order_one_row_per_record_and_empty_ce
     ]
     place = ("place_status", "place_reason", "area_id", "area_name", "area_level", "province", "place_confidence")
     assert [first[c] for c in place] == ["resolved", "", "D-1", "Old Town", "ADM2", "P-N", "medium"]
-    assert first["run_id"] == run_dir.name
+    assert (first["run_id"], first["status"]) == (run_dir.name, "extracted")
 
 
 def test_the_checks_shape_each_row(tmp_path: Path) -> None:
@@ -160,13 +161,8 @@ def test_the_checks_shape_each_row(tmp_path: Path) -> None:
 def test_a_failed_record_keeps_its_row_and_its_raw_reply(tmp_path: Path) -> None:
     run_dir, _, _ = _run_all(tmp_path)
     failed = _rows(run_dir)["R-3"]
-    assert [failed[c] for c in ("weapon_type", "legacy_ordnance", "place_status", "place_reason", "event_class")] == [
-        "unresolved",
-        "unclear",
-        "unresolved",
-        "failed",
-        "",
-    ]
+    columns = ("status", "weapon_type", "legacy_ordnance", "place_status", "place_reason", "event_class")
+    assert [failed[c] for c in columns] == ["failed", "unresolved", "unclear", "unresolved", "", ""]
     reply = next(line for line in _lines(run_dir / "replies.jsonl") if line["event_id"] == "R-3")
     assert (reply["error"], reply["content"]) == ("ReplyInvalid", "This is not JSON.")
     evidence = next(line for line in _lines(run_dir / "evidence.jsonl") if line["event_id"] == "R-3")

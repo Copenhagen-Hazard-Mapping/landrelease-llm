@@ -8,6 +8,7 @@
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction run --code-revision REV [--all]
         [--pilot PILOT_JSON])
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction run --code-revision REV --resume RUN_DIR)
+    (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction evaluate --code-revision REV RUN_DIR...)
 
 `check` is read-only: it reads the tree in `--ontology-dir` (default `EXTRACT_ONTOLOGY_DIR`), the owner's concepts
 file (`EXTRACT_CONCEPTS_FILE`) and crosswalk (`EXTRACT_CROSSWALK_FILE`), and, when set, the boundary files
@@ -20,6 +21,10 @@ could not be read.
 every record with `--all`, or continues a stopped run with `--resume`; `--pilot` records the pilot's report with the
 thinking choice in the manifest. Exit 0: done; 1: refused before any request, every problem listed; 2: an input
 could not be read; 3: the model refused or stopped the run (`run --resume` continues a stopped one).
+
+`evaluate` reads the same keys, never calls the model, and writes `metrics.json` into each run directory, and
+`disagreements.csv` into a sample run's. Runs given together are compared with each other. Exit 0: written; 1: a
+run is not complete or its workbooks are not the tree in use; 2: an input could not be read.
 """
 
 import argparse
@@ -35,6 +40,7 @@ from landrelease_llm.database import ConfigError, read_env_file
 from landrelease_llm.extraction import paths
 from landrelease_llm.extraction.check import CheckInputs, run_check
 from landrelease_llm.extraction.client import OllamaChatModel, load_extraction_rules
+from landrelease_llm.extraction.evaluate import evaluate
 from landrelease_llm.extraction.pilot import run_pilot
 from landrelease_llm.extraction.problems import RunRefused
 from landrelease_llm.extraction.run import all_selection, resume_run, sample_selection, start_run
@@ -58,6 +64,9 @@ def _parser() -> argparse.ArgumentParser:
     which.add_argument("--all", action="store_true", help="every record of the corpus instead of the sample")
     which.add_argument("--resume", type=Path, metavar="RUN_DIR", help="continue this run's directory")
     run.add_argument("--pilot", type=Path, metavar="PILOT_JSON", help="the pilot's report, kept in the manifest")
+    scoring = commands.add_parser("evaluate", help="complete runs against the reference: metrics.json in each")
+    scoring.add_argument("--code-revision", required=True, help="the code revision the metrics are recorded with")
+    scoring.add_argument("run_dirs", type=Path, nargs="+", metavar="RUN_DIR", help="a run directory; several compared")
     return parser
 
 
@@ -88,8 +97,12 @@ def _run_inputs(env: Mapping[str, str]) -> RunInputs:
 
 
 def _extract(arguments: argparse.Namespace, env: Mapping[str, str], ontology: tuple[Mapping, Sequence]) -> int:
-    """`pilot` or `run`: the inputs prepared and refused on any problem, then the model's work."""
+    """`pilot`, `run` or `evaluate`: the inputs prepared and refused on any problem, then the work."""
     setup = prepare(_run_inputs(env), load_extraction_rules(), *ontology)
+    if arguments.command == "evaluate":
+        written = evaluate(setup, arguments.run_dirs, arguments.code_revision)
+        logger.info("metrics written: %s", ", ".join(str(run_dir) for run_dir in written))
+        return 0
     if arguments.command == "pilot":
         logger.info("pilot written: %s", run_pilot(setup, arguments.code_revision, OllamaChatModel))
         return 0

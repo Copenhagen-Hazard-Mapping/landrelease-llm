@@ -51,6 +51,59 @@
     "target": "intendedTarget",
     "province": "admin1"
   },
+  "evaluation": {
+    "counts": {
+      "civilians_killed": "civiliansKilled",
+      "civilians_injured": "civiliansInjured",
+      "armed_killed": "armedKilled",
+      "armed_injured": "armedInjured"
+    },
+    "totals": {
+      "killed_total": [
+        "civiliansKilled",
+        "armedKilled"
+      ],
+      "injured_total": [
+        "civiliansInjured",
+        "armedInjured"
+      ]
+    },
+    "disagreements": {
+      "size": 30,
+      "per_field_min": 3,
+      "seed": 20261016,
+      "fields": {
+        "weapon_type": [
+          "weapon_type"
+        ],
+        "activation": [
+          "activation"
+        ],
+        "target": [
+          "target"
+        ],
+        "perpetrator": [
+          "perpetrator"
+        ],
+        "legacy_ordnance": [
+          "legacy_ordnance"
+        ],
+        "casualties": [
+          "civilians_killed",
+          "civilians_injured",
+          "armed_killed",
+          "armed_injured"
+        ],
+        "totals": [
+          "killed_total",
+          "injured_total"
+        ],
+        "province": [
+          "province"
+        ]
+      }
+    }
+  },
   "compound": {
     "field": "explosiveWeapon1",
     "separator": ","

@@ -47,9 +47,9 @@ from landrelease_llm.extraction.gazetteer import (
     alias_problems,
     district_provinces,
     district_table_problems,
+    holders,
     read_units,
 )
-from landrelease_llm.extraction.geometry import contains
 from landrelease_llm.extraction.names import NameRules
 from landrelease_llm.extraction.problems import Problem, RunRefused
 from landrelease_llm.ontology.importer import Ontology, load_ontology
@@ -254,15 +254,6 @@ def check_corpus(
     logger.info("  AOAV values neither file covers: %d", sum(len(values) for values in found.values()))
 
 
-def _holder(units: Sequence[Unit], points: np.ndarray) -> list[str | None]:
-    """Per point, the ID of the first unit holding it, None when none does."""
-    found: list[str | None] = [None] * len(points)
-    for unit in units:
-        for index in np.flatnonzero(contains(unit.rings, points)):
-            found[index] = found[index] or unit.area_id
-    return found
-
-
 def _reference_province(crosswalk: xw.Crosswalk | None, field_name: str, value: object) -> str:
     if crosswalk is None:
         return "not checked"
@@ -301,7 +292,7 @@ def check_points(state: CheckState, crosswalk: xw.Crosswalk | None, rules: Mappi
         return
     placed = [r for r in state.records if r.point is not None]
     points = np.array([r.point for r in placed], dtype=float).reshape(-1, 2)
-    provinces, districts = _holder(state.provinces, points), _holder(state.districts, points)
+    provinces, districts = holders(state.provinces, points), holders(state.districts, points)
     field_name, known = rules["reference"]["province"], {unit.area_id for unit in state.provinces}
     references = [_reference_province(crosswalk, field_name, r.reference.get(field_name)) for r in placed]
     logger.info("== record points: %d with a point, %d without", len(placed), len(state.records) - len(placed))
