@@ -75,6 +75,24 @@
     ],
     "expected_mine_stratum": 147
   },
+  "pilot": {
+    "size": 20,
+    "seed": 20261015,
+    "passes": [
+      {
+        "name": "off-1",
+        "think": false
+      },
+      {
+        "name": "off-2",
+        "think": false
+      },
+      {
+        "name": "on",
+        "think": true
+      }
+    ]
+  },
   "names": {
     "en": {
       "articles": [
@@ -92,6 +110,91 @@
         "province",
         "governorate",
         "district"
+      ]
+    }
+  },
+  "numbers": {
+    "en": {
+      "words": {
+        "no": 0,
+        "none": 0,
+        "nobody": 0,
+        "no one": 0,
+        "a": 1,
+        "an": 1,
+        "one": 1,
+        "single": 1,
+        "lone": 1,
+        "both": 2,
+        "two": 2,
+        "three": 3,
+        "four": 4,
+        "five": 5,
+        "six": 6,
+        "seven": 7,
+        "eight": 8,
+        "nine": 9,
+        "ten": 10,
+        "eleven": 11,
+        "twelve": 12,
+        "thirteen": 13,
+        "fourteen": 14,
+        "fifteen": 15,
+        "sixteen": 16,
+        "seventeen": 17,
+        "eighteen": 18,
+        "nineteen": 19
+      },
+      "tens": {
+        "twenty": 20,
+        "thirty": 30,
+        "forty": 40,
+        "fifty": 50,
+        "sixty": 60,
+        "seventy": 70,
+        "eighty": 80,
+        "ninety": 90
+      },
+      "tens_units": [
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine"
+      ],
+      "hundred": "hundred",
+      "hundred_joiner": "and",
+      "dozen": "dozen",
+      "half_dozen": "half a dozen",
+      "qualifiers": [
+        "at least",
+        "around",
+        "about",
+        "some",
+        "more than",
+        "over",
+        "up to"
+      ],
+      "vague": [
+        "a number of",
+        "a few",
+        "a couple of",
+        "a handful",
+        "many",
+        "scores of",
+        "scores",
+        "dozens",
+        "hundreds",
+        "thousands",
+        "several",
+        "numerous",
+        "multiple",
+        "few",
+        "some"
       ]
     }
   },

@@ -212,6 +212,32 @@ def chm_entries(
     return entries, applied, problems
 
 
+@dataclass(frozen=True)
+class FallbackUse:
+    """One owner fallback: `target` its stable ID or `no_reference`; `named` the CHM rows naming its label, `applied`
+    those where it applied because the label does not resolve to exactly one node of the field's list."""
+
+    chm_target: str
+    target: str
+    named: int
+    applied: int
+
+
+def fallback_uses(
+    sheet: ChmSheet, layout: Mapping[str, Any], scopes: Mapping[str, Sequence[Node]], owner_file: Mapping[str, Any]
+) -> list[FallbackUse]:
+    """Every fallback of the owner's file, applied or not, in the file's order."""
+    uses = []
+    for entry in (owner_file.get("target_fallbacks") or {}).get("entries", []):
+        label, target = collapse(entry["chm_target"]), entry["target"]
+        rows = [r for r in sheet.rows if layout["fields"].get(r.attribute) == LABEL and not r.marked]
+        naming = [r for r in rows if label in r.labels]
+        applied = [r for r in naming if sum(1 for n in scopes.get(r.attribute, ()) if n.label == label) != 1]
+        shown = target if isinstance(target, str) else target["stable_id"]
+        uses.append(FallbackUse(label, shown, len(naming), len(applied)))
+    return uses
+
+
 def _owner_entry(
     name: str, raw: Mapping[str, Any], nodes: Mapping[str, Node], provinces: tuple[str, set[str]] | None
 ) -> tuple[Entry | None, list[Problem]]:

@@ -21,7 +21,7 @@ values, boundary names and counts; never a description. It writes nothing and co
 import json
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -86,6 +86,7 @@ class CheckState:
     lists: dict[str, ConceptList] = field(default_factory=dict)
     provinces: list[Unit] = field(default_factory=list)
     districts: list[Unit] = field(default_factory=list)
+    district_province: dict[str, str | None] = field(default_factory=dict)  # the owner's table; empty without it
     records: list[Record] = field(default_factory=list)
 
 
@@ -168,6 +169,7 @@ def check_gazetteer(state: CheckState, inputs: CheckInputs, rules: Mapping[str, 
         table = json.loads(inputs.districts_file.read_text(encoding="utf-8"))
         state.problems += district_table_problems(table, districts, state.provinces, names)
         owner = {key: entry.get("province") for key, entry in table["districts"].items()}
+        state.district_province = owner
     log_district_table(districts, owner, spatial)
 
 
@@ -208,7 +210,21 @@ def check_crosswalk(state: CheckState, inputs: CheckInputs, concepts: Mapping, r
         logger.info("  %s, %s: %d entries", name, origin, count)
     for line in applied:
         logger.info("  fallback applied: %s", line)
+    log_fallbacks(xw.fallback_uses(sheet, layout, scopes, owner))
     return merged if not (problems or owner_problems or merge_problems) else None
+
+
+def log_fallbacks(uses: Sequence[xw.FallbackUse]) -> None:
+    """Every fallback of the owner's file, applied or not, so that none applying is stated too."""
+    logger.info("  fallbacks in the owner's file: %d; applied: %d", len(uses), sum(1 for u in uses if u.applied))
+    for use in uses:
+        if use.applied:
+            state = f"applied on {use.applied} of {use.named} CHM row(s) naming it"
+        elif use.named:
+            state = f"not applied; the target resolves in the tree ({use.named} CHM row(s) name it)"
+        else:
+            state = "not applied; no CHM row names it"
+        logger.info("  fallback %r -> %s: %s", use.chm_target, use.target, state)
 
 
 def check_corpus(
@@ -256,26 +272,47 @@ def _reference_province(crosswalk: xw.Crosswalk | None, field_name: str, value: 
     return entry.literal or "no reference"
 
 
+NO_UNIT, NO_DISTRICT = "no unit", "no district"
+
+
+def _log_pairs(
+    what: str, references: Sequence[str], held: Sequence[str], shown: Callable[[str], str], provinces: set[str]
+) -> None:
+    """The agreement over the records whose crosswalked admin1 is a province, then every disagreeing pair; `held` is
+    a province ID or a marker, `shown` how it is written."""
+    pairs = Counter(zip(references, held, strict=True))
+    same = sum(count for (reference, place), count in pairs.items() if reference == place)
+    with_reference = sum(1 for reference in references if reference in provinces)
+    logger.info("  crosswalked admin1 equals %s: %d of %d with a reference", what, same, with_reference)
+    for (reference, place), count in sorted(pairs.items()):
+        if reference != place:
+            logger.info("  admin1 %s, point in %s: %d", reference, shown(place), count)
+
+
+def _in_district(place: str) -> str:
+    return place if place == NO_DISTRICT else f"a district of {place}"
+
+
 def check_points(state: CheckState, crosswalk: xw.Crosswalk | None, rules: Mapping[str, Any]) -> None:
-    """Counts only: the crosswalked admin1 against the province holding the point, and the points in no district."""
+    """Counts only: the crosswalked admin1 against the ADM1 polygon holding the point, and against the owner's
+    province of the ADM2 polygon holding it; the points in no province and in no district."""
     if not (state.records and state.provinces):
         logger.info("== record points: not checked (needs the corpus and both boundary files)")
         return
     placed = [r for r in state.records if r.point is not None]
     points = np.array([r.point for r in placed], dtype=float).reshape(-1, 2)
     provinces, districts = _holder(state.provinces, points), _holder(state.districts, points)
-    field_name = rules["reference"]["province"]
-    pairs = Counter(
-        (_reference_province(crosswalk, field_name, r.reference.get(field_name)), held or "no unit")
-        for r, held in zip(placed, provinces, strict=True)
-    )
-    same = sum(count for (reference, held), count in pairs.items() if reference == held)
+    field_name, known = rules["reference"]["province"], {unit.area_id for unit in state.provinces}
+    references = [_reference_province(crosswalk, field_name, r.reference.get(field_name)) for r in placed]
     logger.info("== record points: %d with a point, %d without", len(placed), len(state.records) - len(placed))
-    logger.info("  crosswalked admin1 equals the province holding the point: %d", same)
     logger.info("  points in no province: %d; in no district: %d", provinces.count(None), districts.count(None))
-    for (reference, held), count in sorted(pairs.items()):
-        if reference != held:
-            logger.info("  admin1 %s, point in %s: %d", reference, held, count)
+    held = [unit or NO_UNIT for unit in provinces]
+    _log_pairs("the province holding the point", references, held, str, known)
+    if not state.district_province:
+        logger.info("  the owner's province of the district holding the point: not checked (no district table)")
+        return
+    by_table = [(state.district_province.get(unit) or "none") if unit else NO_DISTRICT for unit in districts]
+    _log_pairs("the owner's province of the district holding the point", references, by_table, _in_district, known)
 
 
 def check_compare(

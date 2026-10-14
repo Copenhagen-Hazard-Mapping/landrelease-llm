@@ -138,6 +138,83 @@ def test_record_points_are_compared_with_the_boundaries_as_counts(
     assert "admin1 no reference, point in P-N: 1" in text
 
 
+def test_the_points_district_is_compared_through_the_owners_table_as_counts(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    corpus = [
+        *CORPUS,  # three points in D-1 (P-N in the table) and the P-N polygon, admin1 North -> P-N
+        # D-5's northern part lies in the P-N polygon; the owner's table puts D-5 in P-S.
+        record("4", point=(7.0, 1.5), admin1="South", perpetratorGroup="Group X", intendedTarget="Soldiers"),
+        record("5", point=(50.0, 50.0), admin1="North", perpetratorGroup="Group X", intendedTarget="Soldiers"),
+        record("6", admin1="Somewhere", perpetratorGroup="Group X", intendedTarget="Soldiers"),
+    ]
+    for feature in corpus[3:]:
+        feature["properties"]["explosiveWeapon1"] = "IED"
+    _, text = _run(_setup(tmp_path, corpus=corpus), caplog)
+    assert "crosswalked admin1 equals the province holding the point: 3 of 5 with a reference" in text
+    assert "admin1 P-S, point in P-N: 1" in text
+    assert (
+        "crosswalked admin1 equals the owner's province of the district holding the point: 4 of 5 with a reference"
+        in text
+    )
+    assert "admin1 P-N, point in no district: 1" in text
+    assert "admin1 no reference, point in a district of P-N: 1" in text
+    assert "admin1 P-S, point in a district of" not in text
+
+
+def test_without_the_district_table_the_districts_comparison_is_not_made(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    inputs = CheckInputs(**{**_setup(tmp_path).__dict__, "districts_file": None})
+    _, text = _run(inputs, caplog)
+    assert "the district holding the point: not checked (no district table)" in text
+
+
+def test_every_fallback_is_reported_applied_or_not_with_the_reason(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    inputs = _setup(tmp_path)
+    owner = owner_crosswalk()
+    owner["target_fallbacks"]["entries"] += [
+        {"chm_target": "army", "target": {"stable_id": "A-4", "label": "gang"}},
+        {"chm_target": "absentTarget", "target": "no_reference"},
+    ]
+    inputs.crosswalk_file.write_text(json.dumps(owner), encoding="utf-8")
+    code, text = _run(inputs, caplog)
+    assert code == 0, text
+    assert "fallbacks in the owner's file: 3; applied: 1" in text
+    assert "fallback 'localGang' -> no_reference: applied on 2 of 2 CHM row(s) naming it" in text
+    assert "fallback 'army' -> A-4: not applied; the target resolves in the tree (3 CHM row(s) name it)" in text
+    assert "fallback 'absentTarget' -> no_reference: not applied; no CHM row names it" in text
+
+
+def test_without_fallbacks_the_check_says_so(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    inputs = _setup(tmp_path)
+    owner = owner_crosswalk()
+    del owner["target_fallbacks"]
+    inputs.crosswalk_file.write_text(json.dumps(owner), encoding="utf-8")
+    code, text = _run(inputs, caplog)
+    assert code == 1  # 'localGang' now resolves to nothing
+    assert "fallbacks in the owner's file: 0; applied: 0" in text
+
+
+def test_a_label_repeated_within_a_tree_sheet_stops_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    inputs = _setup(tmp_path, events=[*EVENTS, (2, "ied", "E-10")])
+    env = {
+        paths.ONTOLOGY_DIR_KEY: str(inputs.ontology_dir),
+        paths.CONCEPTS_KEY: str(inputs.concepts_file),
+        paths.CROSSWALK_KEY: str(inputs.crosswalk_file),
+    }
+    monkeypatch.setattr(command, "read_env_file", lambda: env)
+    monkeypatch.setattr(command, "load_rules", lambda: (ONTOLOGY_RULES, []))
+    monkeypatch.setattr(command, "load_extraction_rules", _rules)
+    with caplog.at_level(logging.ERROR, "landrelease_llm.extraction"):
+        assert command.main(["check"]) == 2
+    assert "two nodes would share the interim ID 't-event:ied'" in caplog.text
+
+
 def test_skipped_rows_and_issues_are_broken_down_by_workbook(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     _, text = _run(_setup(tmp_path), caplog)
     assert "skipped rows, Tree.xlsx: 0" in text

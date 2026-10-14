@@ -14,6 +14,9 @@ from typing import Any
 import openpyxl
 
 from landrelease_llm.extraction.client import load_extraction_rules
+from landrelease_llm.extraction.concepts import Node, nodes_of, read_stable_ids
+from landrelease_llm.ontology.importer import load_ontology
+from landrelease_llm.ontology.workbook import read_workbook
 
 ID_COLUMN = "Node ID"
 LEVELS = [f"Level {n}" for n in range(1, 5)]
@@ -204,6 +207,13 @@ def concepts_file() -> dict[str, Any]:
     }
 
 
+# The pilot's air-strike report: the uxo block and the air strikes, named only in the run's inputs.
+REPORTS = {
+    "uxo_block": {"stable_id": "E-3", "label": "blastIncident"},
+    "air_strike": {"stable_id": "E-4", "label": "airStrike"},
+}
+
+
 def owner_crosswalk() -> dict[str, Any]:
     return {
         "fields": {
@@ -305,3 +315,67 @@ def extraction_rules(**changes: Any) -> dict[str, Any]:
     for key, value in changes.items():
         rules[key] = value
     return rules
+
+
+def tree_nodes(directory: Path) -> dict[str, Node]:
+    """The made-up tree's nodes with both IDs."""
+    stable_ids, _ = read_stable_ids(read_workbook(directory / "Tree.xlsx"), ONTOLOGY_RULES, ID_COLUMN)
+    return nodes_of(load_ontology(directory, ONTOLOGY_RULES, []), stable_ids)
+
+
+NOTHING = {"value": None, "evidence": None, "confidence": "low"}
+UNRESOLVED = {"value": "unresolved", "evidence": None, "confidence": "low"}
+
+
+def model_reply(**changes: Any) -> dict[str, Any]:
+    """A reply as the model would give it: every field unresolved, unclear or null unless `changes` set it."""
+    reply: dict[str, Any] = {
+        "weapon_type": UNRESOLVED,
+        "activation": UNRESOLVED,
+        "legacy_ordnance": {"value": "unclear", "evidence": None, "confidence": "low"},
+        "target": UNRESOLVED,
+        "perpetrator": UNRESOLVED,
+        **{
+            name: NOTHING
+            for name in (
+                "civilians_killed",
+                "civilians_injured",
+                "armed_killed",
+                "armed_injured",
+                "killed_total",
+                "injured_total",
+                "place_as_written",
+                "province_as_written",
+            )
+        },
+    }
+    reply.update(changes)
+    return reply
+
+
+def answer(value: Any, evidence: str | None, confidence: str = "high") -> dict[str, Any]:
+    return {"value": value, "evidence": evidence, "confidence": confidence}
+
+
+def write_inputs(directory: Path, features: list[dict[str, Any]]) -> dict[str, Path]:
+    """Every input a run reads, made up, in `directory`: the tree with CHM's sheet, the concepts file with the
+    report's nodes, the owner's crosswalk, both boundary files, the district table and the corpus; and an empty output
+    directory."""
+    tree = write_tree(directory / "tree")
+    write_chm_sheet(tree / "Overview.xlsx")
+    concepts = {**concepts_file(), "reports": REPORTS}
+    (directory / "concepts.json").write_text(json.dumps(concepts), encoding="utf-8")
+    (directory / "crosswalk.json").write_text(json.dumps(owner_crosswalk()), encoding="utf-8")
+    adm1, adm2 = write_boundaries(directory)
+    (directory / "districts.json").write_text(json.dumps(DISTRICT_TABLE), encoding="utf-8")
+    (directory / "runs").mkdir()
+    return {
+        "ontology_dir": tree,
+        "concepts_file": directory / "concepts.json",
+        "crosswalk_file": directory / "crosswalk.json",
+        "corpus_file": write_corpus(directory / "corpus.geojson", features),
+        "adm1_file": adm1,
+        "adm2_file": adm2,
+        "districts_file": directory / "districts.json",
+        "output_dir": directory / "runs",
+    }

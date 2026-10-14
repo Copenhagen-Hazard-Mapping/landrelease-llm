@@ -23,6 +23,7 @@ from landrelease_llm.extraction.concepts import (
 from landrelease_llm.extraction.problems import RunRefused
 from landrelease_llm.extraction.schema import reply_model, schema_sha256
 from landrelease_llm.ontology.importer import load_ontology
+from landrelease_llm.ontology.parse import OntologyRowError
 from landrelease_llm.ontology.workbook import read_workbook
 
 
@@ -52,6 +53,18 @@ def test_a_stable_id_used_twice_is_a_problem(tmp_path: Path) -> None:
     directory = write_tree(tmp_path / "tree", events=events)
     _, problems = read_stable_ids(read_workbook(directory / "Tree.xlsx"), ONTOLOGY_RULES, ID_COLUMN)
     assert [(p.kind, p.subject) for p in problems] == [("stable_id_repeated", "E-1")]
+
+
+def test_a_label_repeated_within_a_tree_sheet_stops_the_reader(tmp_path: Path) -> None:
+    # Stable IDs are joined to nodes by label; the join is exact only because the reader refuses a repeated one.
+    directory = write_tree(tmp_path / "tree", events=[*EVENTS[:5], (4, "airStrike", "E-10"), *EVENTS[5:]])
+    with pytest.raises(OntologyRowError, match="two nodes would share the interim ID 't-event:airStrike'"):
+        load_ontology(directory, ONTOLOGY_RULES, [])
+
+
+def test_one_label_in_two_tree_sheets_gives_two_nodes_each_with_its_stable_id(tmp_path: Path) -> None:
+    nodes = _nodes(write_tree(tmp_path / "tree", actors=[*ACTORS, (2, "ied", "A-9")]))
+    assert (nodes["t-event:ied"].stable_id, nodes["t-actor:ied"].stable_id) == ("E-5", "A-9")
 
 
 def test_the_lists_are_roots_minus_excluded_subtrees_or_explicit_nodes(nodes: dict[str, Node]) -> None:
