@@ -497,3 +497,11 @@ def test_all_and_resume_exclude_each_other() -> None:
     with pytest.raises(SystemExit) as stopped:
         command.main(["run", "--code-revision", "rev1", "--all", "--resume", "somewhere"])
     assert stopped.value.code == 2
+
+
+def test_a_new_runs_manifest_carries_the_rules_source_key_beside_the_attribution_line(tmp_path: Path) -> None:
+    """VX.84 (owner, 2026-10-15): the source is named by a short fixed key; the attribution line is display text."""
+    run_dir, _, setup = _run_all(tmp_path)
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert setup.rules["corpus"]["source_key"] == "aoav"
+    assert (manifest["source_key"], manifest["source"]) == ("aoav", setup.source)

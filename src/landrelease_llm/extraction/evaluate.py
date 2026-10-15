@@ -5,7 +5,8 @@
 
 - **Refused before anything is written** (`RunRefused`): a run not complete, and a run whose workbook hashes differ
   from those of the tree in use, so results from two tree versions are never scored or merged together. The other
-  inputs that differ from the run's manifest are named in `metrics.json` (`inputs_differ`).
+  inputs that differ from the run's manifest, the rules file included, are named in `metrics.json` (`inputs_differ`),
+  never refused.
 - **Per stratum:** the sample's mine and random strata; for `--all` every record, and the mine stratum's condition
   splitting them; the pilot's records alone. Pooled sample figures are not given, since the mine stratum is
   over-sampled on purpose.
@@ -82,7 +83,7 @@ from landrelease_llm.extraction.scoring import (
     scoring_context,
     shown,
 )
-from landrelease_llm.extraction.setup import Setup
+from landrelease_llm.extraction.setup import Setup, rules_sha256
 
 logger = logging.getLogger("landrelease_llm.extraction.evaluate")
 
@@ -270,12 +271,15 @@ def replay(setup: Setup, run: RunFiles) -> dict[str, Any]:
 
 
 def reference_set(setup: Setup, manifest: Mapping[str, Any]) -> dict[str, Any]:
-    """The reference as scored now; `run_crosswalk_sha256` the owner's crosswalk the run was made with."""
+    """The reference as scored now; `run_crosswalk_sha256` and `run_rules_sha256` the owner's crosswalk and the rules
+    file the run was made with."""
     evaluation, layout = setup.rules["evaluation"], setup.concepts["chm_crosswalk"]
     return {
         "fields": {**setup.rules["reference"], **evaluation["counts"], **evaluation["totals"]},
         "crosswalk_sha256": setup.hashes["crosswalk"],
         "run_crosswalk_sha256": (manifest.get("inputs") or {}).get("crosswalk"),
+        "rules_sha256": rules_sha256(setup.rules),
+        "run_rules_sha256": (manifest.get("inputs") or {}).get("rules"),
         "equivalent": [[setup.nodes[node].stable_id for node in group] for group in setup.crosswalk.groups],
         "chm_crosswalk": {
             "file": layout["file"],
@@ -301,8 +305,8 @@ def scored_run(setup: Setup, context: ScoringContext, uxo: Node, run: RunFiles) 
 def run_metrics(scored: Scored, run: RunFiles, revision: str) -> dict[str, Any]:
     """Every figure of one run but the comparisons and the disagreements."""
     setup, manifest = scored.setup, run.manifest
-    inputs = manifest.get("inputs") or {}
-    differ = sorted(key for key, sha in setup.hashes.items() if key != "workbooks" and inputs.get(key) != sha)
+    inputs, now_hashes = manifest.get("inputs") or {}, {**setup.hashes, "rules": rules_sha256(setup.rules)}
+    differ = sorted(key for key, sha in now_hashes.items() if key != "workbooks" and inputs.get(key) != sha)
     return {
         "run_id": manifest["run_id"],
         "code_revision": revision,

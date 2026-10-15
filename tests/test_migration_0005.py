@@ -41,10 +41,10 @@ def _at_0005(url: str, alembic_config: Config) -> None:
     command.upgrade(alembic_config, "0005")
 
 
-def test_revision_0005_follows_0004_and_is_the_head(alembic_config: Config) -> None:
+def test_revision_0005_follows_0004(alembic_config: Config) -> None:
+    """The head moved to 0006 (P5b C); `test_migration_0006` asserts it."""
     scripts = ScriptDirectory.from_config(alembic_config)
 
-    assert scripts.get_current_head() == "0005"
     assert scripts.get_revision("0005").down_revision == "0004"
 
 

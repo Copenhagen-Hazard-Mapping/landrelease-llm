@@ -192,7 +192,7 @@ docker exec landrelease-llm-testdb createdb -U <db-user> landrelease_llm_dev
 
 ### Migrations
 
-All schema changes are Alembic revisions, 0001 to 0005, in `migrations/versions/`. Alembic keeps its version table in
+All schema changes are Alembic revisions, 0001 to 0006, in `migrations/versions/`. Alembic keeps its version table in
 schema `rag`.
 
 Bring the development database to the newest revision:
@@ -202,7 +202,10 @@ Bring the development database to the newest revision:
 .venv/bin/python -m alembic -x target=dev current
 ```
 
-The second command prints `0005 (head)`.
+The second command prints `0006 (head)`.
+
+Revision 0006 adds schema `extraction`, the record extraction's runs and records. It is applied to the development
+database only; the server stays at 0005 until the owner applies 0006 there after Gate 1.
 
 Without `-x target=dev`, Alembic connects to the test database (`TEST_DATABASE_URL`), which must exist.
 
@@ -666,7 +669,7 @@ pyproject.toml        packaging (uv); uv.lock pins versions, .python-version the
 alembic.ini           Alembic configuration (no database URL in it)
 .env.example          the keys of .env, without passwords or keys
 .streamlit/config.toml  the interface's Streamlit settings: 127.0.0.1, headless, no usage statistics
-migrations/           Alembic environment and revisions 0001-0005
+migrations/           Alembic environment and revisions 0001-0006
 src/landrelease_llm/
   database.py         connection URLs from .env and the guards in front of every local connection
   ontology/           the ontology import; rules/ holds the reading rules

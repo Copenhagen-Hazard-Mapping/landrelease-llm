@@ -26,6 +26,7 @@
   "lang": "en",
   "country": "IQ",
   "corpus": {
+    "source_key": "aoav",
     "id_field": "event_id",
     "text_field": "eventDescription",
     "reference_fields": [

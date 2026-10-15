@@ -6,7 +6,8 @@
 - **Selection:** the sample (the mine stratum and the seeded random stratum), every record (`--all`), or the pilot's.
 - **Before anything is written** the model is identified: a digest that does not start with the rules' prefix writes
   nothing (`ModelNotPinned`). Then the run directory `<EXTRACT_OUTPUT_DIR>/<run ID>`, the run ID being the start time
-  in UTC and the code revision; the manifest; the warm-up with the run's options; the records.
+  in UTC and the code revision; the manifest, with the source's fixed key (`source_key`, the rules' `corpus.source_key`,
+  P5b C) beside the attribution line; the warm-up with the run's options; the records.
 - **Per record:** the reply, then the checks. A refused reply (thinking text with the switch off, cut, not JSON, not
   matching the schema) or a reply timeout makes the record `failed`, with its raw reply kept, and the run goes on.
   Ollama unavailable after the client's one retry stops the run: the record in progress is not written, and
@@ -149,6 +150,7 @@ def new_manifest(
         "schema_sha256": schema_sha256(setup.reply_model),
         "inputs": {**setup.hashes, "rules": rules_sha256(rules)},
         "selection": selection_entry(selection),
+        "source_key": rules["corpus"]["source_key"],
         "seeds": {
             "options": rules["options"]["seed"],
             "sample": rules["sample"]["seed"],

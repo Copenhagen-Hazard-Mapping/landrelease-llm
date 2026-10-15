@@ -24,7 +24,7 @@ from landrelease_llm.extraction.problems import RunRefused
 from landrelease_llm.extraction.review import REVIEW_COLUMNS, no_match_counts
 from landrelease_llm.extraction.run import all_selection, sample_selection, start_run
 from landrelease_llm.extraction.scoring import Item
-from landrelease_llm.extraction.setup import RunInputs, Setup, prepare
+from landrelease_llm.extraction.setup import RunInputs, Setup, prepare, rules_sha256
 
 SOURCE = "Source: Action on Armed Violence (AOAV), explosive violence data"
 
@@ -418,3 +418,20 @@ def test_the_same_text_matching_nothing_is_counted_once_with_its_records(tmp_pat
     lines = [{"status": "extracted", "fields": written}] * 2 + [{"status": "failed", "fields": {}}]
     lines.append({"status": "extracted", "fields": {"place_as_written": {"value": "Old Town"}}})
     assert no_match_counts(lines, setup.context.gazetteer) == {("place_as_written", "Atlantis"): 2}
+
+
+def test_a_rules_file_changed_since_the_run_is_named_in_inputs_differ_and_not_refused(tmp_path: Path) -> None:
+    """VX.85 (owner, 2026-10-15): the rules file's SHA-256 now and the run's, as for the crosswalk."""
+    setup = _setup(tmp_path)
+    run_dir = _run_all(setup)
+    evaluate(setup, [run_dir], "rev2")
+    same = _metrics(run_dir)
+    assert "rules" not in same["inputs_differ"]
+    assert same["reference"]["rules_sha256"] == same["reference"]["run_rules_sha256"] == rules_sha256(setup.rules)
+    changed_rules = {**setup.rules, "keep_alive": "10m"}
+    changed = prepare(setup.inputs, changed_rules, ONTOLOGY_RULES, [])
+    evaluate(changed, [run_dir], "rev2")
+    metrics = _metrics(run_dir)
+    assert "rules" in metrics["inputs_differ"]
+    assert metrics["reference"]["rules_sha256"] == rules_sha256(changed_rules)
+    assert metrics["reference"]["run_rules_sha256"] == rules_sha256(setup.rules)
