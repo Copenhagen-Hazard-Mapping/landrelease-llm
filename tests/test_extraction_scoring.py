@@ -14,7 +14,9 @@ from typing import Any
 from extraction_fixture import ONTOLOGY_RULES, answer, extraction_rules, model_reply, record, write_inputs
 
 from landrelease_llm.extraction.checks import check_reply
+from landrelease_llm.extraction.corpus import Record
 from landrelease_llm.extraction.metrics import (
+    casualties_by_suicide_attack,
     count_metrics,
     field_metrics,
     id_confusion,
@@ -291,3 +293,38 @@ def test_place_metrics_give_containment_for_districts_only_and_the_references_co
     assert metrics["in_district"] == {"count": 2, "n": 3, "share": 0.6667, "without_point": 0}
     # Over the records whose admin1 has a reference: V2's point lies in P-N, its admin1 is P-S.
     assert metrics["reference_consistency"] == {"count": 4, "n": 5, "share": 0.8, "without_point": 0}
+
+
+def _count(event_id: str, field: str, reference: int | None, model: int | None) -> Item:
+    both = reference is not None and model is not None
+    outcome = ("correct" if model == reference else "wrong") if both else None
+    shown = [None if value is None else str(value) for value in (reference, model)]
+    return Item(event_id, field, shown[0], None, shown[1], None, outcome, "high", None)
+
+
+def test_casualties_are_bucketed_by_the_suicide_attack_field() -> None:
+    records = {
+        key: Record(key, "Made up.", {"suicideAttack": value}, None)
+        for key, value in {"S1": "Yes", "S2": "Yes", "S3": " No ", "S4": None, "S5": "No", "S6": "Yes"}.items()
+    }
+    items = [
+        _count("S1", "killed_total", 5, 4),  # Yes, -1
+        _count("S2", "killed_total", 5, 2),  # Yes, below by more
+        _count("S3", "killed_total", 5, 5),  # No (collapsed), equal
+        _count("S4", "killed_total", 5, 7),  # null, above
+        _count("S5", "killed_total", None, 3),  # no reference: not counted
+        _count("S6", "killed_total", 2, None),  # the model null: not counted
+        _count("S1", "armed_killed", 1, 0),  # Yes, -1
+        _count("S2", "civilians_killed", 1, 0),  # not a configured field
+    ]
+    settings = {"field": "suicideAttack", "counts": ["killed_total", "armed_killed"]}
+    zero = {"equal": 0, "-1": 0, "below_by_more": 0, "above": 0}
+    assert casualties_by_suicide_attack(items, records, settings) == {
+        "field": "suicideAttack",
+        "killed_total": {
+            "No": {**zero, "equal": 1},
+            "Yes": {**zero, "-1": 1, "below_by_more": 1},
+            "null": {**zero, "above": 1},
+        },
+        "armed_killed": {"Yes": {**zero, "-1": 1}},
+    }

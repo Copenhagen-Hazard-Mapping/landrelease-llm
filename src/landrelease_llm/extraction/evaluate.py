@@ -37,6 +37,7 @@ from landrelease_llm.extraction.concepts import Node
 from landrelease_llm.extraction.corpus import Record, mine_stratum
 from landrelease_llm.extraction.disagreements import draw, group_counts, write_disagreements
 from landrelease_llm.extraction.metrics import (
+    casualties_by_suicide_attack,
     count_metrics,
     field_metrics,
     id_confusion,
@@ -181,6 +182,9 @@ def stratum_metrics(ids: Sequence[str], scored: Scored) -> dict[str, Any]:
         "target_confusion": id_confusion(of["target"], scored.context),
         "perpetrator_confusion": id_confusion(of["perpetrator"], scored.context),
         "legacy_ordnance_by_weapon_type": legacy_by_weapon(of[LEGACY], scored.weapons()),
+        "casualties_by_suicide_attack": casualties_by_suicide_attack(
+            items, records, scored.setup.rules["evaluation"]["suicide_attack"]
+        ),
         "place": place_metrics([scored.lines[event_id] for event_id in present], records, scored.context),
     }
 

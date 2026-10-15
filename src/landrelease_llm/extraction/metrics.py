@@ -9,6 +9,9 @@
   accuracy per confidence level with the count at each.
 - **Counts and totals** add *within 1*, the nulls split by a reference above 0 or of 0, by reason, and for the wrong
   ones the signed difference model minus reference with its count (owner, 2026-10-14).
+- **Casualties by suicide attack** (owner, 2026-10-15): for the counts the rules file names, model minus reference in
+  four buckets (equal, exactly -1, below by more, above), by the corpus's suicide-attack field, since AOAV counts the
+  attacker among the armed killed and a text seldom does.
 - **`legacy_ordnance`** adds the 2 × 3 table (reference `yes`/`no` against the model's `yes`/`no`/`unclear`), recall
   for `yes` over every reference `yes` (an `unclear` counts as not found) and precision over the model's `yes`; and
   the table again per reference weapon type, by its stable IDs, `none` without one (owner, 2026-10-14).
@@ -36,6 +39,7 @@ from landrelease_llm.extraction.scoring import CORRECT, MORE_GENERAL, PROVINCE_F
 
 LEVELS = (HIGH, MEDIUM, LOW)
 YES, NO, UNCLEAR, UNRESOLVED, NONE = "yes", "no", "unclear", "unresolved", "none"
+BUCKETS = ("equal", "-1", "below_by_more", "above")
 
 
 def ratio(count: int, n: int) -> float | None:
@@ -96,6 +100,30 @@ def count_metrics(items: Sequence[Item]) -> dict[str, Any]:
         },
         "wrong_differences": _differences(items),
     }
+
+
+def _bucket(difference: int) -> str:
+    if difference == 0:
+        return "equal"
+    if difference == -1:
+        return "-1"
+    return "below_by_more" if difference < 0 else "above"
+
+
+def casualties_by_suicide_attack(
+    items: Sequence[Item], records: Mapping[str, Record], settings: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Per configured count, the scored items' model minus reference in four buckets, by the corpus field
+    `settings["field"]` (`null` without a value)."""
+    name, result = settings["field"], {"field": settings["field"]}
+    for field_name in settings["counts"]:
+        table: dict[str, dict[str, int]] = {}
+        for item in (item for item in items if item.field == field_name and item.outcome):
+            value = records[item.event_id].reference.get(name)
+            row = table.setdefault("null" if value is None else " ".join(str(value).split()), dict.fromkeys(BUCKETS, 0))
+            row[_bucket(int(item.model or 0) - int(item.reference or 0))] += 1
+        result[field_name] = dict(sorted(table.items()))
+    return result
 
 
 def _legacy_table(items: Sequence[Item]) -> dict[str, dict[str, int]]:

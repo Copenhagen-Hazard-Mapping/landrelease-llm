@@ -93,6 +93,8 @@ def test_metrics_are_given_per_stratum_with_the_whole_run_for_all(
     assert strata["all"]["fields"]["legacy_ordnance"]["table"]["yes"] == {"yes": 1, "no": 0, "unclear": 0}  # R-4
     assert strata["all"]["place"]["levels"] == {"ADM1": 1, "ADM2": 2}
     assert metrics["corpus"]["reference_consistency"]["n"] == 4
+    killed = strata["all"]["casualties_by_suicide_attack"]  # the corpus has no suicideAttack: every record null
+    assert (killed["field"], killed.keys()) == ("suicideAttack", {"field", "killed_total", "armed_killed"})
 
 
 def test_the_stored_replies_reproduce_every_output(evaluated: tuple[Path, dict[str, Any], Setup]) -> None:

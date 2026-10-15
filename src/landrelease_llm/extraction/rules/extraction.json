@@ -40,7 +40,8 @@
       "armedInjured",
       "totalCasualties",
       "admin1",
-      "launchMethod"
+      "launchMethod",
+      "suicideAttack"
     ]
   },
   "reference": {
@@ -66,6 +67,13 @@
       "injured_total": [
         "civiliansInjured",
         "armedInjured"
+      ]
+    },
+    "suicide_attack": {
+      "field": "suicideAttack",
+      "counts": [
+        "killed_total",
+        "armed_killed"
       ]
     },
     "disagreements": {
