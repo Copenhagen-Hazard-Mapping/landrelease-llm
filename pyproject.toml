@@ -34,7 +34,10 @@ dependencies = [
 
 [project.optional-dependencies]
 # BGE-M3 embeddings, run on the owner's Mac.
-embeddings = ["sentence-transformers>=6.1.0"]
+embeddings = [
+    "sentence-transformers>=6.1.0",
+    "transformers>=5.17.0",
+]
 # Retrieval metrics.
 eval = ["ranx>=0.3.21"]
 dev = ["pytest>=9.1.1", "ruff>=0.16.9"]

@@ -7,8 +7,12 @@ test, the `.env` the chat-model settings read pointed at an absent file, so no t
 Creating and dropping go through `landrelease_llm.testdb`, whose admin connection issues only
 CREATE DATABASE and DROP DATABASE IF EXISTS … WITH (FORCE). Nothing here starts, stops or rebuilds
 the container; if it cannot be reached, the session fails.
+
+Matplotlib's cache goes to a temporary directory (`MPLCONFIGDIR`, P5b B2), set before any test module imports it.
 """
 
+import os
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -22,6 +26,7 @@ from landrelease_llm.testdb import admin_connection as open_admin_connection
 from landrelease_llm.testdb import drop_database, name_of_test_database, recreate_database
 
 REPO = Path(__file__).resolve().parents[1]
+os.environ.setdefault("MPLCONFIGDIR", tempfile.mkdtemp(prefix="mplconfig-"))
 
 
 @pytest.fixture(scope="session")

@@ -9,6 +9,7 @@
         [--pilot PILOT_JSON])
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction run --code-revision REV --resume RUN_DIR)
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction evaluate --code-revision REV RUN_DIR...)
+    (cd landrelease-llm && .venv/bin/python -m landrelease_llm.extraction figures RUN_DIR)
 
 `check` is read-only: it reads the tree in `--ontology-dir` (default `EXTRACT_ONTOLOGY_DIR`), the owner's concepts
 file (`EXTRACT_CONCEPTS_FILE`) and crosswalk (`EXTRACT_CROSSWALK_FILE`), and, when set, the boundary files
@@ -24,8 +25,13 @@ thinking choice in the manifest. Exit 0: done; 1: refused before any request, ev
 could not be read; 3: the model refused or stopped the run (`run --resume` continues a stopped one).
 
 `evaluate` reads the same keys, never calls the model, and writes `metrics.json` into each run directory, and
-`disagreements.csv` into a sample run's. Runs given together are compared with each other. Exit 0: written; 1: a
-run is not complete or its workbooks are not the tree in use; 2: an input could not be read.
+`disagreements.csv` into a sample run's, then each run's figures. Runs given together are compared with each other.
+Exit 0: written; 1: a run is not complete or its workbooks are not the tree in use; 2: an input could not be read;
+4: `metrics.json` written, the figures not (`figures RUN_DIR` draws them again).
+
+`figures` reads no `.env` key: only the run directory's `metrics.json`, `manifest.json` and `extraction.csv`, and the
+rules file. It writes the PNG files into `RUN_DIR/figures/`. Exit 0: written; 1: no `metrics.json` (evaluate first);
+2: an input could not be read.
 """
 
 import argparse
@@ -42,6 +48,7 @@ from landrelease_llm.extraction import paths
 from landrelease_llm.extraction.check import CheckInputs, run_check
 from landrelease_llm.extraction.client import OllamaChatModel, load_extraction_rules
 from landrelease_llm.extraction.evaluate import evaluate
+from landrelease_llm.extraction.figures import NotEvaluated, write_figures
 from landrelease_llm.extraction.pilot import run_pilot
 from landrelease_llm.extraction.problems import RunRefused
 from landrelease_llm.extraction.run import all_selection, resume_run, sample_selection, start_run
@@ -69,6 +76,8 @@ def _parser() -> argparse.ArgumentParser:
     scoring = commands.add_parser("evaluate", help="complete runs against the reference: metrics.json in each")
     scoring.add_argument("--code-revision", required=True, help="the code revision the metrics are recorded with")
     scoring.add_argument("run_dirs", type=Path, nargs="+", metavar="RUN_DIR", help="a run directory; several compared")
+    drawing = commands.add_parser("figures", help="an evaluated run's PNG figures into RUN_DIR/figures/")
+    drawing.add_argument("run_dir", type=Path, metavar="RUN_DIR", help="an evaluated run directory")
     return parser
 
 
@@ -98,13 +107,37 @@ def _run_inputs(env: Mapping[str, str]) -> RunInputs:
     )
 
 
+def _figures(run_dir: Path, rules: Mapping[str, Any]) -> int:
+    """`figures`: 0 written, 1 without `metrics.json`; an unreadable input propagates (exit 2)."""
+    try:
+        written = write_figures(run_dir, rules)
+    except NotEvaluated as exc:
+        logger.error("%s", exc)
+        return 1
+    logger.info("figures written: %s", ", ".join(path.name for path in written))
+    return 0
+
+
+def _figures_after_evaluate(run_dirs: Sequence[Path], rules: Mapping[str, Any]) -> int:
+    """Each evaluated run's figures; 4 when any failed, its `metrics.json` already written."""
+    failed = 0
+    for run_dir in run_dirs:
+        try:
+            write_figures(run_dir, rules)
+        except (NotEvaluated, OSError, ValueError, KeyError, RuntimeError) as exc:
+            logger.error("%s: metrics written, figures not (%s: %s)", run_dir.name, type(exc).__name__, exc)
+            logger.error("  run: figures %s", run_dir)
+            failed += 1
+    return 4 if failed else 0
+
+
 def _extract(arguments: argparse.Namespace, env: Mapping[str, str], ontology: tuple[Mapping, Sequence]) -> int:
     """`pilot`, `run` or `evaluate`: the inputs prepared and refused on any problem, then the work."""
     setup = prepare(_run_inputs(env), load_extraction_rules(), *ontology)
     if arguments.command == "evaluate":
         written = evaluate(setup, arguments.run_dirs, arguments.code_revision)
         logger.info("metrics written: %s", ", ".join(str(run_dir) for run_dir in written))
-        return 0
+        return _figures_after_evaluate(written, setup.rules)
     if arguments.command == "pilot":
         written = run_pilot(setup, arguments.code_revision, OllamaChatModel, arguments.passes)
         logger.info("pilot written: %s", written)
@@ -124,6 +157,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     arguments = _parser().parse_args(argv)
     try:
+        if arguments.command == "figures":
+            return _figures(arguments.run_dir, load_extraction_rules())
         env, ontology = read_env_file(), load_rules()
         if arguments.command == "check":
             return run_check(_check_inputs(arguments, env), load_extraction_rules(), *ontology)

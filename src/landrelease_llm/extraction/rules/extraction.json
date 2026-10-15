@@ -74,7 +74,12 @@
       "counts": [
         "killed_total",
         "armed_killed"
-      ]
+      ],
+      "values": {
+        "Yes": "Suicide attack",
+        "No": "No suicide attack",
+        "Unclear": "Unclear"
+      }
     },
     "disagreements": {
       "size": 30,

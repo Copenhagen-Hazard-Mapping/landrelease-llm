@@ -9,8 +9,9 @@
 - **Per stratum:** the sample's mine and random strata; for `--all` every record, and the mine stratum's condition
   splitting them; the pilot's records alone. Pooled sample figures are not given, since the mine stratum is
   over-sampled on purpose.
-- **The reference set** is named: the AOAV fields, the crosswalks' and the corpus's SHA-256, every workbook's, and the
-  owner's equivalence groups. A crosswalk changed since the run does not stop it: both SHA-256 are kept.
+- **The reference set** is named: the AOAV fields, the crosswalks' and the corpus's SHA-256, every workbook's, the
+  owner's equivalence groups, and the uxo block as shown (`reports.uxo_block`, for the figures). A crosswalk changed
+  since the run does not stop it: both SHA-256 are kept.
 - **CHM's entries alone** are scored without the owner's extensions and equivalences (`chm_entries`).
 - **Reproducibility:** each stored reply is checked again and must give the stored evidence line (`replay`); two runs
   over the same records are compared (`compared_with`): the byte-identical replies, and for the others which reply
@@ -79,6 +80,7 @@ from landrelease_llm.extraction.scoring import (
     concept_item,
     record_items,
     scoring_context,
+    shown,
 )
 from landrelease_llm.extraction.setup import Setup
 
@@ -307,7 +309,7 @@ def run_metrics(scored: Scored, run: RunFiles, revision: str) -> dict[str, Any]:
         "run_code_revision": manifest["code_revision"],
         "evaluated": now(),
         "selection": manifest["selection"]["mode"],
-        "reference": reference_set(setup, manifest),
+        "reference": {**reference_set(setup, manifest), "reports": {"uxo_block": shown(scored.uxo)}},
         "inputs_differ": differ,
         "strata": {name: stratum_metrics(ids, scored) for name, ids in strata(manifest, setup).items()},
         "corpus": {"reference_consistency": reference_consistency(setup.records, scored.context)},
