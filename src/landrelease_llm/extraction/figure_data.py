@@ -125,7 +125,8 @@ def footer(metrics: Mapping[str, Any], n: int, *lines: str) -> str:
     return "\n".join((f"Run {metrics['run_id']} | {metrics['source']} | n = {n:,}", *lines))
 
 
-def _outcome(name: str, figures: Mapping[str, Any]) -> Outcome:
+def outcome(name: str, figures: Mapping[str, Any]) -> Outcome:
+    """One field's outcome counts: f1's bar and the headline table's row both take them from here."""
     with_reference = figures["n"] - figures["no_reference"]["count"]
     return Outcome(
         name,
@@ -145,7 +146,7 @@ def outcomes(stratum: Mapping[str, Any]) -> list[Outcome]:
         if not figures or figures["n"] == figures["no_reference"]["count"]:
             logger.warning("no %s.%s with a reference: bar %r left out", where, field, name)
             continue
-        found.append(_outcome(name, figures))
+        found.append(outcome(name, figures))
     return found
 
 
@@ -239,3 +240,66 @@ def delivered(rows: Sequence[Mapping[str, str]]) -> Delivered:
         Counter(row["event_class"] for row in rows),
         Counter(row["area_level"] for row in rows),
     )
+
+
+HEADLINE_COLUMNS = (
+    "Field",
+    "Scored",
+    "Correct",
+    "More general (at root)",
+    "Wrong",
+    "Accuracy",
+    "Unresolved (by reason)",
+    "No reference (by reason)",
+)
+HEADLINE_CHM = ("target", "perpetrator")  # the CHM-only rows, each after its field's row
+HIERARCHY = ("weapon_type", "activation", "target", "perpetrator")  # the fields that can be more general
+NONE_SHOWN = "—"
+
+
+def _with_reasons(entry: Mapping[str, Any]) -> str:
+    reasons = ", ".join(f"{reason} {count:,}" for reason, count in (entry.get("by_reason") or {}).items())
+    return f"{entry['count']:,}: {reasons}" if reasons else f"{entry['count']:,}"
+
+
+def _more_general(field: str, counts: Outcome, figures: Mapping[str, Any]) -> str:
+    """The count and, in brackets, those that are a root of the field's list; "—" for a field without a hierarchy."""
+    if field not in HIERARCHY:
+        return NONE_SHOWN
+    return f"{counts.more_general:,} ({figures['more_general_at_top']:,})"
+
+
+def four_places(value: float | None) -> str:
+    """A stored share as written, padded to four decimals (1.0 as 1.0000); never rounded again."""
+    if value is None:
+        return NONE_SHOWN
+    whole, _, decimals = str(value).partition(".")
+    return f"{whole}.{decimals.ljust(4, '0')}"
+
+
+def _headline_row(field: str, name: str, figures: Mapping[str, Any], no_reference: str | None) -> dict[str, str]:
+    """One row; correct, more general and wrong from `outcome`, the accuracy as `metrics.json` holds it."""
+    counts = outcome(name, figures)
+    cells = (
+        name,
+        f"{figures['scored']:,}",
+        f"{counts.correct:,}",
+        _more_general(field, counts, figures),
+        f"{counts.wrong:,}",
+        four_places(figures["accuracy"]),
+        _with_reasons(figures["unresolved"]),
+        no_reference if no_reference is not None else _with_reasons(figures["no_reference"]),
+    )
+    return dict(zip(HEADLINE_COLUMNS, cells, strict=True))
+
+
+def headline_rows(stratum: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The Gate 1 table: every field of the stratum in order, the CHM-only rows after target and perpetrator.
+    A key the table needs that is missing raises `KeyError` (a `metrics.json` from an older evaluate)."""
+    rows = []
+    for field, figures in stratum["fields"].items():
+        rows.append(_headline_row(field, field.replace("_", " "), figures, None))
+        if field in HEADLINE_CHM:
+            chm = stratum["chm_entries"][field]
+            rows.append(_headline_row(field, f"{field}, CHM only", chm, NONE_SHOWN))
+    return rows
