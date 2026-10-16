@@ -3,7 +3,7 @@
 
 """The two-page app (P5b, Gate 1 package D, owner, 2026-10-15): `ui/entry.py`, the Extraction page
 `ui/extraction_page.py` and its pure functions `ui/extraction_view.py`, run with Streamlit's own test runner. VX.77 to
-VX.80, VX.86 to VX.94.
+VX.80, VX.86 to VX.94, VX.96.
 
 No server, no browser, no model. The run directories are synthetic, in `tmp_path`, with fixture IDs and tiny PNGs; the
 `.env` and the database connection are stand-ins set on the modules the page imports, as in `test_ui_app.py`.
@@ -29,6 +29,7 @@ from extraction_fixture import ONTOLOGY_RULES, write_inputs
 from extraction_ollama import FakeOllama, corpus, run_rules
 from psycopg import errors
 from streamlit.testing.v1 import AppTest
+from test_repository_rules import INTERIM_ID, STABLE_ID
 from test_run_ui import FAKE_GIT, FAKE_PYTHON  # the stand-ins for git and `.venv/bin/python`
 
 from landrelease_llm import database
@@ -215,7 +216,7 @@ def test_the_runs_are_listed_newest_first_pilot_passes_included(output: Path) ->
 
 def test_the_summary_shows_the_manifests_values(output: Path) -> None:
     _run_dir(output, "20261015T100000Z-rev1")
-    summary = _texts(_page().markdown)[0]
+    summary = _texts(_page().markdown)[1]  # [0] is the introduction
     for part in ("**Model:** model-x", "**Prompt version:** p1", "**Code revision:** rev1", "**Selection:** all"):
         assert part in summary
     assert "**Extracted:** 3" in summary and "**Failed:** 1" in summary and f"**Digest:** {'d' * 64}" in summary
@@ -229,7 +230,7 @@ def test_a_manifest_without_a_key_shows_a_dash_and_a_run_without_started_sorts_l
     page = _page()
     assert page.selectbox[0].options[-1].startswith("20261016T100000Z-old")
     page = page.selectbox[0].select_index(1).run()
-    summary = _texts(page.markdown)[0]
+    summary = _texts(page.markdown)[1]
     assert "**Model:** —" in summary and "**Started:** —" in summary and "**Digest:** —" in summary
     assert not page.exception
 
@@ -367,7 +368,7 @@ def test_without_figures_metrics_or_csv_the_page_says_which_and_shows_the_rest(o
     _run_dir(output, "20261015T100000Z-rev1", metrics=False, csv=False, figures=False)
     page = _page()
     assert _texts(page.info) == [view.NO_FIGURES, view.NOT_EVALUATED, view.NO_CSV]
-    assert "**Model:** model-x" in _texts(page.markdown)[0] and not page.exception
+    assert "**Model:** model-x" in _texts(page.markdown)[1] and not page.exception
     assert len(page.tabs) == 0 and len(page.get("image")) == 0
 
 
@@ -377,7 +378,7 @@ def test_an_older_csv_column_set_replaces_filters_and_table_and_keeps_summary_an
     page = _page()
     assert _texts(page.warning) == ["extraction.csv has an older column set; missing: status"]
     assert len(page.multiselect) == 0 and len(page.dataframe) == 1  # the headline table only
-    assert len(page.get("image")) == 3 and "**Model:** model-x" in _texts(page.markdown)[0]
+    assert len(page.get("image")) == 3 and "**Model:** model-x" in _texts(page.markdown)[1]
     assert not page.exception
 
 
@@ -609,3 +610,47 @@ def test_the_page_uses_no_custom_html_css_or_javascript() -> None:
     source = PAGE.read_text(encoding="utf-8")
     for name in ("unsafe_allow_html", "st.html", "components", "<style", "<script"):
         assert name not in source
+
+
+# The introduction (VX.96)
+
+
+def _top_level(page: AppTest) -> list[str]:
+    """The main area's elements in order, by type."""
+    return [node.type for node in page.main.children.values()]
+
+
+@pytest.mark.parametrize(
+    "state",
+    ["a run", "no runs", "output directory unset", "output directory inside the repository", "a bare run"],
+)
+def test_the_introduction_is_shown_once_under_the_title_in_every_state(
+    output: Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    if state == "a run":
+        _run_dir(output, "20261015T100000Z-rev1")
+    if state == "a bare run":
+        _run_dir(output, "20261015T100000Z-rev1", metrics=False, csv=False, figures=False)
+    if state.startswith("output directory"):
+        env = {} if state.endswith("unset") else {"EXTRACT_OUTPUT_DIR": str(REPO / "runs")}
+        monkeypatch.setattr(database, "read_env_file", lambda: env)
+    page = _page()
+    assert not page.exception
+    texts = _texts(page.markdown)
+    assert texts[0] == extraction_page.INTRODUCTION and texts.count(extraction_page.INTRODUCTION) == 1
+    assert _top_level(page)[:2] == ["title", "markdown"]
+    if state in ("a run", "a bare run"):
+        assert _top_level(page).index("selectbox") > 1
+
+
+def test_the_introduction_is_two_paragraphs_with_ingest_as_code_and_typographic_apostrophes() -> None:
+    text = extraction_page.INTRODUCTION
+    first, second = text.split("\n\n")
+    assert first.startswith("This page shows how a language model") and first.endswith("necessarily a model error.")
+    assert second.startswith("These results were produced") and second.endswith("as they arrive.")
+    assert "\n" not in first + second and "  " not in text
+    assert "A single command, `ingest`, checks the input" in second and text.count("`") == 2
+    assert text.count("’") == 5 and "'" not in text
+    assert "translated through our crosswalk where needed" in first
+    assert "The extraction sends no data to an external service." in second
+    assert not STABLE_ID.search(text) and not INTERIM_ID.search(text)

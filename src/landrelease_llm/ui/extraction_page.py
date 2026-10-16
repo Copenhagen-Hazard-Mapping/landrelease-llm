@@ -12,6 +12,7 @@ partial shows what it has and says what it lacks; it never gives a traceback. Th
 tables the container width, and the headline table shows every row without scrolling; the figures are in tabs, one
 per PNG, at a fixed width (owner, 2026-10-15); `entry.py` sets the centered layout back for Ask. The width is the
 container's and the image stretches inside it, so Streamlit's fullscreen view fills the screen (owner, 2026-10-16).
+Under the title, before anything that can fail, the owner's introduction (2026-10-16), in every state of the page.
 """
 
 import csv
@@ -26,6 +27,21 @@ from landrelease_llm.extraction.outputs import EXTRACTION, MANIFEST
 from landrelease_llm.ui import extraction_view as view
 
 TITLE = "Extraction"
+INTRODUCTION = (  # the owner's text, 2026-10-16: exactly as approved
+    "This page shows how a language model turns free-text incident reports into structured data coded to our "
+    "ontology. These reports come from the PLACE records of the Action on Armed Violence (AOAV) explosive violence "
+    "dataset. For each report, the model returns the weapon type, the activation, the target, the perpetrator, the "
+    "place and the casualty counts, and states whether legacy ordnance was involved. Each value comes with a "
+    "confidence level, and a field is left unresolved where the text does not support an answer. Evaluated runs are "
+    "compared with AOAV’s own coding of each report, translated through our crosswalk where needed; this coding is a "
+    "reference, not ground truth, so a disagreement is not necessarily a model error."
+    "\n\n"
+    "These results were produced by a local model, Google’s Gemma 4 26B A4B, run with Ollama. The model receives each "
+    "report’s description and the ontology’s concept lists, but not AOAV’s own coding. The extraction sends no data "
+    "to an external service. A single command, `ingest`, checks the input, runs the extraction, evaluates the "
+    "results, draws the figures and loads the records into the database. Next, we plan to turn this into a pipeline "
+    "that takes in new reports automatically and updates the page as they arrive."
+)
 FIGURE_WIDTH_PX = 900  # owner, 2026-10-15; the figure's container, capped by Streamlit at its parent's width
 
 
@@ -110,6 +126,7 @@ def _stratum(metrics: dict[str, Any] | None) -> str | None:
 def main() -> None:
     st.set_page_config(page_title=TITLE, layout="wide")
     st.title(TITLE)
+    st.markdown(INTRODUCTION)
     try:
         env = read_env_file()
         output_dir = paths.output_dir(env)
