@@ -20,6 +20,7 @@ This README is for the person who sets up and runs the pipeline.
 - [The web interface](#the-web-interface)
 - [Recorded answers](#recorded-answers)
 - [Evaluation](#evaluation)
+- [Record extraction](#record-extraction)
 - [Tests](#tests)
 - [Known limitations](#known-limitations)
 - [Troubleshooting](#troubleshooting)
@@ -623,6 +624,12 @@ Commit before you run `evaluate`, so that the revision you pass describes the co
 check this itself. `scripts/run_ui.sh` marks a revision with uncommitted changes as `<sha>-dirty`; `evaluate` takes
 the revision as you give it.
 
+## Record extraction
+
+The extraction of structured records from incident texts, with a local model, is documented in
+[docs/extraction.md](docs/extraction.md). It covers the commands from `check` to `ingest`, what each writes, the
+inputs, the scoring, the figures, the database, the Extraction page of the app and reproducibility.
+
 ## Tests
 
 The tests that need no database:
@@ -727,6 +734,7 @@ scripts/
   run_ui.sh           starts the web interface
   check_*.py          read-only checks after an import or ingestion, and of production
 tests/                pytest; tests marked `db` need the local container
+docs/extraction.md    the record extraction
 deploy/db/            Docker image and compose file for the database
   Dockerfile          PostGIS 18-3.6 + pgvector + pg_textsearch
   docker-compose.yml  the server's database, on 127.0.0.1:5432
