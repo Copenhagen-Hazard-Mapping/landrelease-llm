@@ -9,7 +9,9 @@ languages come from `rag.chunk.lang`, never from a constant. The sources are the
 
 What may be sent depends on the provider's own `external` (`llm.PROVIDERS`), never on its host: an external provider
 gets only the sensitivities in `external_sensitivity` (`public`), and retrieval is restricted to them, so the top
-`sources_k` stays full. `check_sendable` refuses anything else once more, before the messages are built.
+`sources_k` stays full. `check_sendable` refuses anything else once more, before the messages are built. The Ask
+page gives each model its own allowlist (`prepare_with`, package F, owner, 2026-10-16); an external provider's sources
+are still checked against `external_sensitivity`.
 
 Each question on its own, no history (Q6). `prepare` retrieves and builds the messages; `complete` calls the model,
 `finish` assesses a streamed reply. Nothing is recorded here (revision 0005, group 3) and nothing imports Streamlit.
@@ -150,11 +152,30 @@ def prepare(
     doc_types: Sequence[str] = (),
 ) -> Prepared:
     """Retrieve the sources the provider may be sent and build the messages; `vector` is the encoded question."""
-    entry = language_rules(rules, lang)
     allowed = sendable_sensitivity(provider, defaults, rules)
+    return prepare_with(conn, question, lang, vector, provider, allowed, defaults, rules, doc_types)
+
+
+def prepare_with(
+    conn: psycopg.Connection,
+    question: str,
+    lang: str,
+    vector: Sequence[float],
+    provider: Provider,
+    allowed: Sequence[str],
+    defaults: Mapping[str, Any],
+    rules: Mapping[str, Any],
+    doc_types: Sequence[str] = (),
+) -> Prepared:
+    """As `prepare`, with the model's own allowlist (`answer/models.py`, owner, 2026-10-16); the sources are checked
+    against it and, for an external provider, against `external_sensitivity` once more."""
+    entry = language_rules(rules, lang)
+    allowed = tuple(allowed)
     method, hits = _search(conn, question, lang, vector, defaults, allowed, doc_types)
     sources = _sources(conn, hits[: rules["sources_k"]])
     check_sendable(sources, allowed)
+    if provider.external:
+        check_sendable(sources, rules["external_sensitivity"])
     messages = build_messages(question, lang, sources, rules)
     return Prepared(question, lang, method, tuple(sources), tuple(messages), entry["not_in_sources"])
 

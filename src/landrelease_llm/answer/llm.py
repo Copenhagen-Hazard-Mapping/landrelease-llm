@@ -120,7 +120,8 @@ class Reply:
         return self.finish_reason == TRUNCATED
 
 
-def _refuse_keys_in(env_file: Path, values: Mapping[str, str]) -> None:
+def refuse_keys_in(env_file: Path, values: Mapping[str, str]) -> None:
+    """A key variable among the values read from `env_file` is refused."""
     found = sorted(KEY_VARIABLES & values.keys())
     if found:
         raise ConfigError(f"{env_file} holds {found[0]}; remove it — the key is exported in the shell, never in a file")
@@ -177,7 +178,7 @@ class ChatSettings:
         from either, the process environment winning; the key from `environ` only, refused in `env_file`."""
         env_file = env_file or ENV_FILE
         values = read_env_file(env_file)
-        _refuse_keys_in(env_file, values)
+        refuse_keys_in(env_file, values)
         base_url = (_setting(BASE_URL_KEY, environ, values) or MISTRAL_BASE_URL).rstrip("/")
         provider = _provider(base_url)
         model = _pinned_model(_setting(MODEL_KEY, environ, values))

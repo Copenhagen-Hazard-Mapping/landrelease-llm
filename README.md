@@ -477,11 +477,43 @@ with_mistral env LLM_MODEL=<model ID> .venv/bin/python -m landrelease_llm.answer
 
 ## The web interface
 
+The Ask page answers with one of two models, chosen in the sidebar:
+
+- **Gemma 4 26B A4B (local)**, the default: served by Ollama on this machine. It may be sent public and internal
+  documents.
+- **Mistral Large 4 (API)**: the Mistral API. It may be sent public documents only; internal documents never go to
+  the API.
+
+### Starting with both models
+
+1. Start Ollama, and check that it serves the pinned model:
+
+   ```bash
+   ollama list
+   ```
+
+   The list shows `gemma4-26b:q4km`, its ID starting with `001e5dafc3c7`. The model name and this digest prefix are
+   pinned in `src/landrelease_llm/answer/rules/answer.json`, under `models`. A model with another digest is refused.
+
+2. Start the interface with the key:
+
+   ```bash
+   with_mistral scripts/run_ui.sh
+   ```
+
+   `scripts/run_app.sh` starts the same Ask page, with the Extraction page beside it.
+
+### Starting without the key
+
 ```bash
-with_mistral scripts/run_ui.sh
+scripts/run_ui.sh
 ```
 
-The script:
+Only the local model is available. Choosing Mistral shows why it is not available, and Gemma keeps answering.
+
+### What the scripts do
+
+Either script:
 
 - sets `LANDRELEASE_CODE_REVISION` from `git rev-parse --short HEAD`, with `-dirty` added when the working tree has
   changes;
@@ -490,16 +522,29 @@ The script:
 
 Streamlit listens on `127.0.0.1:8501` only. Open `http://127.0.0.1:8501`.
 
-The page:
+### The page
 
-- **The sidebar** holds the question's language and the document types. It lists the documents the model may be
-  sent, and names the model, the prompt version and the code revision.
+- **The sidebar** holds the model, the question's language and the document types. It lists the documents the
+  chosen model may be sent, and names the model, the prompt version and the code revision.
+- **Switching the model** takes effect with the next question. Each answer names the model that gave it.
 - **Each answer** streams in. Below it come the retrieval used, the flags, the token counts and the numbered sources
   with their text.
 - **An Arabic answer** reads right to left.
-- **Recording.** Every answer and every failed call is recorded.
+- **Recording.** Every answer and every failed call is recorded, with its provider, model and the sensitivities it
+  was sent.
+- **The local model.**
+  - The page loads it when it opens, showing "Loading the local model …". It loads it again when the last local
+    request is more than 30 minutes old, because Ollama has unloaded it by then.
+  - While it loads, the page waits.
+  - Its digest is checked on every run.
+  - A reply that carries thinking text, or whose prompt filled the context window, is refused and recorded as a
+    failed call.
 
-The page does not start without the code revision, the model settings or `UI_DATABASE_URL`.
+The page does not start without the code revision or `UI_DATABASE_URL`, or with `MISTRAL_API_KEY` in `.env`. Each
+model has its own refusal, so the other model still answers:
+
+- **Mistral** is refused without the key, without `LLM_MODEL`, or when `LLM_BASE_URL` is not the Mistral API.
+- **Gemma** is refused when Ollama is not reachable, or when the model is missing or has another digest.
 
 When the interface runs on another machine, reach it through an SSH tunnel from your workstation:
 
@@ -510,8 +555,9 @@ ssh -N -L 127.0.0.1:8501:127.0.0.1:8501 <user>@<server>
 Then open `http://127.0.0.1:8501` on the workstation. Running the interface on the server is planned for the
 deployment step.
 
-To switch the model, change `LLM_MODEL` in `.env`, for example to the fallback `mistral-large-2512`, then stop
-`run_ui.sh` (Ctrl-C) and start it again. The sidebar shows the new model.
+To switch the Mistral model, change `LLM_MODEL` in `.env`, for example to the fallback `mistral-large-2512`, then
+stop `run_ui.sh` (Ctrl-C) and start it again. The Mistral choice then names that model, for example
+"Mistral mistral-large-2512 (API)"; it reads "Mistral Large 4 (API)" only for `mistral-large-4-0`.
 
 An `LLM_MODEL` exported in your shell wins over `.env`, so a change in `.env` has no effect while one is exported.
 `echo "${LLM_MODEL:-not set}"` shows it; `unset LLM_MODEL` removes it.

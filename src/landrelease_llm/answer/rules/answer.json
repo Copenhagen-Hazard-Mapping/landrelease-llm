@@ -1,6 +1,37 @@
 {
   "sources_k": 10,
   "external_sensitivity": ["public"],
+  "default_model": "gemma-local",
+  "models": {
+    "gemma-local": {
+      "label": "Gemma 4 26B A4B (local)",
+      "client": "ollama",
+      "sensitivity": ["public", "internal"],
+      "name": "gemma4-26b:q4km",
+      "digest_prefix": "001e5dafc3c7",
+      "base_url": "http://127.0.0.1:11434",
+      "options": {
+        "temperature": 0,
+        "top_k": 1,
+        "top_p": 1,
+        "seed": 20261013,
+        "num_ctx": 16384
+      },
+      "num_predict": 800,
+      "keep_alive": "30m",
+      "timeouts_s": {
+        "connect": 10,
+        "reply": 120,
+        "warm_up": 600
+      }
+    },
+    "mistral-api": {
+      "label": "Mistral Large 4 (API)",
+      "labelled_model": "mistral-large-4-0",
+      "client": "openai_compatible",
+      "sensitivity": ["public"]
+    }
+  },
   "languages": {
     "en": {
       "name": "English",

@@ -60,6 +60,25 @@ def test_the_call_context_holds_the_host_and_the_parameters_but_never_the_key(tm
     assert FAKE_KEY not in repr(context)
 
 
+LOCAL_MODEL = record.ModelCall("local", "http://127.0.0.1:11434", "gemma4-26b:q4km", ("public", "internal"))
+
+
+def test_the_context_of_a_model_chosen_on_the_page_holds_its_provider_host_model_and_allowlist() -> None:
+    context = record.model_context(LOCAL_MODEL, DEFAULTS, RULES, [], "abc1234")
+    assert (context.provider, context.base_url_host, context.model_requested) == (
+        "local",
+        "127.0.0.1",
+        "gemma4-26b:q4km",
+    )
+    assert context.retrieval["sensitivity"] == ["public", "internal"]
+
+
+def test_the_call_context_is_the_model_context_of_its_settings(tmp_path: Path) -> None:
+    mistral = record.ModelCall("mistral", "https://api.mistral.ai/v1", "m-2506", ("public",))
+    expected = record.model_context(mistral, DEFAULTS, RULES, ["vocab-document-type:report"], "abc1234")
+    assert _context(tmp_path) == expected
+
+
 # Against the test database
 
 
@@ -180,3 +199,18 @@ def test_missing_usage_is_recorded_as_missing(corpus: str, tmp_path: Path) -> No
         answer_id = record.record_answer(conn, _context(tmp_path), finish(_prepared(), reply), latency_ms=1)
         tokens = conn.execute("SELECT prompt_tokens, completion_tokens FROM rag.answer WHERE id = %s", [answer_id])
         assert tokens.fetchone() == (None, None)
+
+
+@pytest.mark.db
+def test_a_local_answer_is_recorded_with_its_provider_model_and_sensitivity(corpus: str) -> None:
+    """VL.15 (package F, owner, 2026-10-16)."""
+    context = record.model_context(LOCAL_MODEL, DEFAULTS, RULES, [], "abc1234")
+    reply = Reply("Cancellation [1].", "gemma4-26b:q4km", 1710, 42, "stop")
+    with psycopg.connect(corpus, connect_timeout=5) as conn:
+        answer_id = record.record_answer(conn, context, finish(_prepared(), reply), latency_ms=4500)
+        row = conn.execute(ANSWER_COLUMNS, [answer_id]).fetchone()
+        sources = conn.execute(SOURCE_COLUMNS, [answer_id]).fetchall()
+    assert row[3]["sensitivity"] == ["public", "internal"]
+    assert row[4:9] == ("local", "127.0.0.1", "gemma4-26b:q4km", "gemma4-26b:q4km", "2026-10-12.2")
+    assert row[13:] == ([], 1710, 42, 4500, "abc1234", None)
+    assert sources == STORED_SOURCES

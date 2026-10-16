@@ -62,12 +62,35 @@ def call_context(
     code_revision: str,
 ) -> CallContext:
     """The context of the answers asked with these settings, retrieval defaults, answer rules and filters."""
+    allowed = sendable_sensitivity(settings.provider, defaults, rules)
+    model = ModelCall(settings.provider.name, settings.base_url, settings.model, allowed)
+    return model_context(model, defaults, rules, doc_types, code_revision)
+
+
+@dataclass(frozen=True)
+class ModelCall:
+    """The model an answer is asked of: provider name, base URL, model as requested, the sensitivities it is sent."""
+
+    provider: str
+    base_url: str
+    model: str
+    sensitivity: Sequence[str]
+
+
+def model_context(
+    model: ModelCall,
+    defaults: Mapping[str, Any],
+    rules: Mapping[str, Any],
+    doc_types: Sequence[str],
+    code_revision: str,
+) -> CallContext:
+    """As `call_context`, for the model chosen on the Ask page (package F, owner, 2026-10-16)."""
     retrieval = {key: defaults[key] for key in RETRIEVAL_KEYS}
     retrieval["sources_k"] = rules["sources_k"]
-    retrieval["sensitivity"] = list(sendable_sensitivity(settings.provider, defaults, rules))
-    host = urlsplit(settings.base_url).hostname or ""
+    retrieval["sensitivity"] = list(model.sensitivity)
+    host = urlsplit(model.base_url).hostname or ""
     filters = {"doc_types": list(doc_types)}
-    return CallContext(settings.provider.name, host, settings.model, retrieval, filters, code_revision)
+    return CallContext(model.provider, host, model.model, retrieval, filters, code_revision)
 
 
 def _source_row(answer_id: int, source: Source) -> tuple[Any, ...]:

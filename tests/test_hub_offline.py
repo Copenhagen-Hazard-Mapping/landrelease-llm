@@ -21,7 +21,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from landrelease_llm import database
-from landrelease_llm.answer import answer, terminal
+from landrelease_llm.answer import answer, ollama, terminal
 from landrelease_llm.prose import embed, ingest
 from landrelease_llm.retrieval import ask, evaluate, grade
 
@@ -99,6 +99,16 @@ def test_the_terminal_answer_sets_the_hub_offline_before_it_loads_the_model(monk
     assert SEEN == ["1"]
 
 
+class WarmLocal:
+    """The local model, pinned and loaded: no request to Ollama."""
+
+    def identify(self) -> None:
+        return None
+
+    def needs_warm_up(self) -> bool:
+        return False
+
+
 def test_the_interface_sets_the_hub_offline_before_it_loads_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
     """The interface (Gate 1, VA.10), run with Streamlit's test runner up to the first question's model load."""
     monkeypatch.setenv("HF_HUB_OFFLINE", "unset below")  # so that monkeypatch removes what the page sets
@@ -111,6 +121,7 @@ def test_the_interface_sets_the_hub_offline_before_it_loads_the_model(monkeypatc
     monkeypatch.setattr(answer, "document_types", lambda conn, allowed: {})
     monkeypatch.setattr(answer, "sendable_documents", lambda conn, allowed: [])
     monkeypatch.setattr(embed, "load_query_encoder", _loader)
+    monkeypatch.setattr(ollama, "OllamaAnswerModel", lambda settings: WarmLocal())  # package F: the default model
     st.cache_resource.clear()
     page = AppTest.from_file(str(APP), default_timeout=30).run()
 

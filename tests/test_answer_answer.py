@@ -56,6 +56,38 @@ def test_sources_all_allowed_pass() -> None:
     assert answer.check_sendable([_source(1, "public")], ("public",)) is None
 
 
+# Each model's own allowlist (package F, owner, 2026-10-16): `prepare_with`
+
+
+def _prepare_with_stubs(monkeypatch: pytest.MonkeyPatch, sources: list[Source]) -> None:
+    monkeypatch.setattr(answer, "_search", lambda *args: ("rrf", [object()] * len(sources)))
+    monkeypatch.setattr(answer, "_sources", lambda conn, hits: sources)
+
+
+def test_an_external_provider_is_refused_an_internal_source_even_if_its_allowlist_names_internal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepare_with_stubs(monkeypatch, [_source(1, "internal"), _source(2, "public")])
+    with pytest.raises(NotSendable, match="101"):
+        answer.prepare_with(None, "q", "en", [0.0], MISTRAL, ("public", "internal"), DEFAULTS, RULES)
+
+
+def test_a_local_provider_with_internal_in_its_allowlist_is_sent_the_internal_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepare_with_stubs(monkeypatch, [_source(1, "internal"), _source(2, "public")])
+    prepared = answer.prepare_with(None, "q", "en", [0.0], LOCAL, ("public", "internal"), DEFAULTS, RULES)
+    assert [source.sensitivity for source in prepared.sources] == ["internal", "public"]
+
+
+def test_a_source_outside_the_models_allowlist_is_refused_for_a_local_provider_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepare_with_stubs(monkeypatch, [_source(1, "internal")])
+    with pytest.raises(NotSendable):
+        answer.prepare_with(None, "q", "en", [0.0], LOCAL, ("public",), DEFAULTS, RULES)
+
+
 # How a question is searched (Q3)
 
 
@@ -239,3 +271,28 @@ def test_the_documents_listed_are_those_the_provider_may_be_sent_with_their_type
         local = answer.sendable_documents(conn, ["public", "internal"])
     assert external == [("Title p1", "report")]
     assert local == [("Title i1", "report"), ("Title p1", "report")]
+
+
+def _prepare_with(url: str, provider, allowed: tuple[str, ...]) -> Prepared:
+    with psycopg.connect(url, connect_timeout=5) as conn:
+        return answer.prepare_with(
+            conn, "cancellation", "en", vector({0: 1.0}), provider, allowed, load_defaults(), RULES
+        )
+
+
+@pytest.mark.db
+def test_with_the_models_own_allowlists_mistral_never_gets_the_nearest_internal_chunk_and_gemma_does(
+    corpus: str,
+) -> None:
+    mistral = _prepare_with(corpus, MISTRAL, ("public",))
+    assert "internal-nearest" not in _names(mistral)
+    assert "internal review" not in mistral.messages[1].content
+    gemma = _prepare_with(corpus, LOCAL, ("public", "internal"))
+    assert _names(gemma)[0] == "internal-nearest"
+    assert "internal review" in gemma.messages[1].content
+
+
+@pytest.mark.db
+def test_an_external_provider_given_internal_in_its_allowlist_is_refused_before_sending(corpus: str) -> None:
+    with pytest.raises(NotSendable, match="'internal'"):
+        _prepare_with(corpus, MISTRAL, ("public", "internal"))
