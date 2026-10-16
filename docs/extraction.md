@@ -77,7 +77,9 @@ Run them in this order, or all four at once with `ingest`.
    - **Records:** without `--all` it runs the sample (below); with it, every record. One request goes to Ollama on
      loopback per record.
    - **Pilot:** `--pilot PILOT_JSON` keeps the pilot's report in the manifest. The pilot (`pilot`) is an optional
-     earlier step that runs its records three times: twice with thinking off and once with it on.
+     earlier step that runs its records three times: twice with thinking off and once with it on. These three passes
+     are the default, from the rules file (`pilot.passes`); `--passes` runs fewer, for example
+     `--passes off-1 off-2`.
 
    Exit codes: 0 done; 1 refused before any request, every problem listed; 2 an input could not be read; 3 the model
    refused or stopped the run.
