@@ -9,8 +9,8 @@ the database status, the figures, the headline table and the records table with 
 from `extraction_view.py`; files are read with `st.cache_data`, keyed by path and modification time. The page never
 runs, resumes, evaluates, loads or ingests, never calls a model, and writes no file and no row. A run that is old or
 partial shows what it has and says what it lacks; it never gives a traceback. The page uses the wide layout, its
-figures and tables the container width, and the headline table shows every row without scrolling (owner,
-2026-10-15); `entry.py` sets the centered layout back for Ask.
+tables the container width, and the headline table shows every row without scrolling; the figures are in tabs, one
+per PNG, at a fixed width (owner, 2026-10-15); `entry.py` sets the centered layout back for Ask.
 """
 
 import csv
@@ -25,6 +25,7 @@ from landrelease_llm.extraction.outputs import EXTRACTION, MANIFEST
 from landrelease_llm.ui import extraction_view as view
 
 TITLE = "Extraction"
+FIGURE_WIDTH_PX = 900  # owner, 2026-10-15; Streamlit caps an integer width at the container's
 
 
 def _mtime(path: Path) -> float:
@@ -60,8 +61,10 @@ def _figures(run: view.Run, stratum: str | None) -> None:
     files = [path for path in view.figure_files(run.path) if view.stratum_of(path) in ("", stratum)]
     if not files:
         st.info(view.NO_FIGURES)
-    for path in files:
-        st.image(str(path), caption=path.name, width="stretch")
+        return
+    for tab, path in zip(st.tabs([view.figure_label(path) for path in files]), files, strict=True):
+        with tab:
+            st.image(str(path), caption=path.name, width=FIGURE_WIDTH_PX)
 
 
 def _headline(metrics: dict[str, Any] | None, stratum: str | None) -> None:

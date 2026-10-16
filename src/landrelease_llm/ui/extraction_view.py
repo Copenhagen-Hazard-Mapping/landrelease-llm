@@ -52,6 +52,9 @@ FILTERS = (  # label, column, shown for an empty cell
     ("Province", "province", NONE_VALUE),
     ("Status", "status", NONE_VALUE),
 )
+FIGURE_LABELS = dict(  # a figure's tab, by stem (owner, 2026-10-15)
+    zip(STEMS, ("Delivered", "Outcomes", "Confidence", "Weapon confusion", "Casualties by suicide attack"), strict=True)
+)
 NOT_EVALUATED = "Not evaluated"
 OLDER_METRICS = "metrics.json from an older evaluate; run evaluate RUN_DIR"
 NO_FIGURES = "No figures; run `figures RUN_DIR`"
@@ -137,6 +140,11 @@ def figure_files(run_dir: Path) -> list[Path]:
         return []
     known = [(STEMS.index(stem), path.stem, path) for path in directory.glob("*.png") if (stem := _stem_of(path))]
     return [path for _, _, path in sorted(known)]
+
+
+def figure_label(path: Path) -> str:
+    """A figure's tab label, by its stem."""
+    return FIGURE_LABELS[_stem_of(path) or ""]
 
 
 def stratum_of(path: Path) -> str:

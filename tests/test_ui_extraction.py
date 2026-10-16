@@ -3,7 +3,7 @@
 
 """The two-page app (P5b, Gate 1 package D, owner, 2026-10-15): `ui/entry.py`, the Extraction page
 `ui/extraction_page.py` and its pure functions `ui/extraction_view.py`, run with Streamlit's own test runner. VX.77 to
-VX.80 and VX.86 to VX.88.
+VX.80, VX.86 to VX.93.
 
 No server, no browser, no model. The run directories are synthetic, in `tmp_path`, with fixture IDs and tiny PNGs; the
 `.env` and the database connection are stand-ins set on the modules the page imports, as in `test_ui_app.py`.
@@ -37,6 +37,7 @@ from landrelease_llm.extraction import evaluate, figures, load, run
 from landrelease_llm.extraction.load import RECORD_COLUMNS, Option, load_command
 from landrelease_llm.extraction.outputs import COLUMNS
 from landrelease_llm.extraction.setup import RunInputs, prepare
+from landrelease_llm.ui import extraction_page
 from landrelease_llm.ui import extraction_view as view
 
 REPO = Path(__file__).resolve().parents[1]
@@ -243,6 +244,11 @@ def test_an_unreadable_manifest_lists_the_run_with_dashes_and_no_traceback(outpu
 # Figures, headline table, records
 
 
+def _tabs(page: AppTest) -> list[tuple[str, int]]:
+    """Each tab's label and how many images it holds."""
+    return [(tab.label, len(tab.get("image"))) for tab in page.tabs]
+
+
 def test_one_image_per_png_in_the_order_f0_f1_f3(output: Path) -> None:
     _run_dir(output, "20261015T100000Z-rev1", figure_stems=["f3_weapon_confusion", "f1_outcomes"])
     page = _page()
@@ -253,6 +259,22 @@ def test_one_image_per_png_in_the_order_f0_f1_f3(output: Path) -> None:
         "f1_outcomes.png",
         "f3_weapon_confusion.png",
     ]
+    assert _tabs(page) == [("Delivered", 1), ("Outcomes", 1), ("Weapon confusion", 1)]
+
+
+def test_one_tab_per_png_in_the_order_f0_f1_f2_f3_f5_with_the_owners_labels(output: Path) -> None:
+    """VX.93: the five figures, written out of order."""
+    stems = ["f5_killed_suicide", "f3_weapon_confusion", "f2_confidence", "f1_outcomes"]
+    _run_dir(output, "20261015T100000Z-rev1", figure_stems=stems)
+    page = _page()
+    assert _tabs(page) == [
+        ("Delivered", 1),
+        ("Outcomes", 1),
+        ("Confidence", 1),
+        ("Weapon confusion", 1),
+        ("Casualties by suicide attack", 1),
+    ]
+    assert len(page.get("image")) == 5 and not page.exception
 
 
 def test_a_sample_run_shows_one_strata_figures_under_a_stratum_choice(output: Path) -> None:
@@ -261,8 +283,13 @@ def test_a_sample_run_shows_one_strata_figures_under_a_stratum_choice(output: Pa
     page = _page()
     assert page.selectbox[1].label == "Stratum" and page.selectbox[1].options == ["mine", "random"]
     assert len(page.get("image")) == 2  # f0 and f1 of mine
+    assert _tabs(page) == [("Delivered", 1), ("Outcomes", 1)]
+    captions = [image.proto.imgs[0].caption for tab in page.tabs for image in tab.get("image")]
+    assert captions == ["f0_delivered.png", "f1_outcomes_mine.png"]
     page = page.selectbox[1].select("random").run()
-    assert len(page.get("image")) == 2
+    assert len(page.get("image")) == 2 and _tabs(page) == [("Delivered", 1), ("Outcomes", 1)]
+    captions = [image.proto.imgs[0].caption for tab in page.tabs for image in tab.get("image")]
+    assert captions == ["f0_delivered.png", "f1_outcomes_random.png"]
 
 
 def test_the_headline_table_has_the_gate_1_columns_and_the_chm_only_rows(output: Path) -> None:
@@ -341,6 +368,7 @@ def test_without_figures_metrics_or_csv_the_page_says_which_and_shows_the_rest(o
     page = _page()
     assert _texts(page.info) == [view.NO_FIGURES, view.NOT_EVALUATED, view.NO_CSV]
     assert "**Model:** model-x" in _texts(page.markdown)[0] and not page.exception
+    assert len(page.tabs) == 0 and len(page.get("image")) == 0
 
 
 def test_an_older_csv_column_set_replaces_filters_and_table_and_keeps_summary_and_figures(output: Path) -> None:
@@ -548,17 +576,18 @@ def test_extraction_is_wide_and_ask_is_centered_again_after_a_switch(
     assert calls == [{"layout": "centered"}, {"page_title": "LandRelease Assistant"}]
 
 
-def test_figures_and_tables_use_the_container_width_and_the_headline_table_shows_every_row(
+def test_tables_use_the_container_width_figures_900_px_and_the_headline_table_shows_every_row(
     output: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """VX.89, VX.90."""
+    """VX.89, VX.90, VX.93."""
     seen: list[tuple[str, dict[str, Any]]] = []
     image, dataframe = st.image, st.dataframe
     monkeypatch.setattr(st, "image", lambda *a, **k: (seen.append(("image", k)), image(*a, **k))[1])
     monkeypatch.setattr(st, "dataframe", lambda *a, **k: (seen.append(("dataframe", k)), dataframe(*a, **k))[1])
     _run_dir(output, "20261015T100000Z-rev1")
     assert not _page().exception
-    assert all(kwargs["width"] == "stretch" for _, kwargs in seen)
+    assert all(kwargs["width"] == "stretch" for kind, kwargs in seen if kind == "dataframe")
     headline, records = [kwargs for kind, kwargs in seen if kind == "dataframe"]
     assert headline["height"] == "content" and "height" not in records
-    assert len([kind for kind, _ in seen if kind == "image"]) == 3
+    widths = [kwargs["width"] for kind, kwargs in seen if kind == "image"]
+    assert widths == [extraction_page.FIGURE_WIDTH_PX] * 3 and extraction_page.FIGURE_WIDTH_PX == 900
