@@ -3,7 +3,7 @@
 
 """The two-page app (P5b, Gate 1 package D, owner, 2026-10-15): `ui/entry.py`, the Extraction page
 `ui/extraction_page.py` and its pure functions `ui/extraction_view.py`, run with Streamlit's own test runner. VX.77 to
-VX.80, VX.86 to VX.93.
+VX.80, VX.86 to VX.94.
 
 No server, no browser, no model. The run directories are synthetic, in `tmp_path`, with fixture IDs and tiny PNGs; the
 `.env` and the database connection are stand-ins set on the modules the page imports, as in `test_ui_app.py`.
@@ -579,15 +579,33 @@ def test_extraction_is_wide_and_ask_is_centered_again_after_a_switch(
 def test_tables_use_the_container_width_figures_900_px_and_the_headline_table_shows_every_row(
     output: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """VX.89, VX.90, VX.93."""
+    """VX.89, VX.90, VX.93, VX.94: each image stretches inside a container of 900 px, one per figure."""
     seen: list[tuple[str, dict[str, Any]]] = []
-    image, dataframe = st.image, st.dataframe
+    image, dataframe, container = st.image, st.dataframe, st.container
     monkeypatch.setattr(st, "image", lambda *a, **k: (seen.append(("image", k)), image(*a, **k))[1])
     monkeypatch.setattr(st, "dataframe", lambda *a, **k: (seen.append(("dataframe", k)), dataframe(*a, **k))[1])
+    monkeypatch.setattr(st, "container", lambda *a, **k: (seen.append(("container", k)), container(*a, **k))[1])
     _run_dir(output, "20261015T100000Z-rev1")
     assert not _page().exception
-    assert all(kwargs["width"] == "stretch" for kind, kwargs in seen if kind == "dataframe")
+    assert all(kwargs["width"] == "stretch" for kind, kwargs in seen if kind in ("dataframe", "image"))
     headline, records = [kwargs for kind, kwargs in seen if kind == "dataframe"]
     assert headline["height"] == "content" and "height" not in records
-    widths = [kwargs["width"] for kind, kwargs in seen if kind == "image"]
-    assert widths == [extraction_page.FIGURE_WIDTH_PX] * 3 and extraction_page.FIGURE_WIDTH_PX == 900
+    width = extraction_page.FIGURE_WIDTH_PX
+    figures = [kind for kind, kwargs in seen if kind == "image" or kwargs.get("width") == width]
+    assert figures == ["container", "image"] * 3 and width == 900
+
+
+def test_each_tab_holds_one_container_holding_one_image(output: Path) -> None:
+    """VX.94: the container, not the image, is in the tab."""
+    _run_dir(output, "20261015T100000Z-rev1")
+    page = _page()
+    for tab in page.tabs:
+        (block,) = tab.children.values()
+        assert block.type == "flex_container" and len(block.get("image")) == 1
+
+
+def test_the_page_uses_no_custom_html_css_or_javascript() -> None:
+    """VX.94: Streamlit's own API only."""
+    source = PAGE.read_text(encoding="utf-8")
+    for name in ("unsafe_allow_html", "st.html", "components", "<style", "<script"):
+        assert name not in source

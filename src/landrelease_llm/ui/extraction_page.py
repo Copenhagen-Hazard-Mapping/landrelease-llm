@@ -10,7 +10,8 @@ from `extraction_view.py`; files are read with `st.cache_data`, keyed by path an
 runs, resumes, evaluates, loads or ingests, never calls a model, and writes no file and no row. A run that is old or
 partial shows what it has and says what it lacks; it never gives a traceback. The page uses the wide layout, its
 tables the container width, and the headline table shows every row without scrolling; the figures are in tabs, one
-per PNG, at a fixed width (owner, 2026-10-15); `entry.py` sets the centered layout back for Ask.
+per PNG, at a fixed width (owner, 2026-10-15); `entry.py` sets the centered layout back for Ask. The width is the
+container's and the image stretches inside it, so Streamlit's fullscreen view fills the screen (owner, 2026-10-16).
 """
 
 import csv
@@ -25,7 +26,7 @@ from landrelease_llm.extraction.outputs import EXTRACTION, MANIFEST
 from landrelease_llm.ui import extraction_view as view
 
 TITLE = "Extraction"
-FIGURE_WIDTH_PX = 900  # owner, 2026-10-15; Streamlit caps an integer width at the container's
+FIGURE_WIDTH_PX = 900  # owner, 2026-10-15; the figure's container, capped by Streamlit at its parent's width
 
 
 def _mtime(path: Path) -> float:
@@ -63,8 +64,8 @@ def _figures(run: view.Run, stratum: str | None) -> None:
         st.info(view.NO_FIGURES)
         return
     for tab, path in zip(st.tabs([view.figure_label(path) for path in files]), files, strict=True):
-        with tab:
-            st.image(str(path), caption=path.name, width=FIGURE_WIDTH_PX)
+        with tab, st.container(width=FIGURE_WIDTH_PX):  # a stretched image fills the fullscreen view
+            st.image(str(path), caption=path.name, width="stretch")
 
 
 def _headline(metrics: dict[str, Any] | None, stratum: str | None) -> None:
