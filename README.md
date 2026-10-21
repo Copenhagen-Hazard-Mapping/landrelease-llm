@@ -655,6 +655,20 @@ The extraction of structured records from incident texts, with a local model, is
 [docs/extraction.md](docs/extraction.md). It covers the commands from `check` to `ingest`, what each writes, the
 inputs, the scoring, the figures, the database, the Extraction page of the app and reproducibility.
 
+One complete run can be handed to LandRelease as two point layers, `aoav_mine.geojson` (the points of the
+mine-action-relevant incidents at high confidence, one class per point) and `aoav_any.geojson` (every point, as a
+control):
+
+```bash
+.venv/bin/python -m landrelease_llm.handover aoav RUN_DIR --precision city-centroid --code-revision REV
+```
+
+It reads `EXTRACT_CORPUS_FILE`, the class table in `EXPORT_CLASSES_FILE` and writes into `EXPORT_LAYER_DIR`. It refuses
+a run that is not complete or a corpus whose SHA-256 is not the one the run recorded. AOAV places every record at a
+town centroid, so a point is a town with reported incidents, never an incident location. Each layer's `metadata`
+records the run, the corpus hash, the class rules, the counts and the terms of use; AOAV's terms are not settled for
+public release, so the layers are for internal use.
+
 ## Tests
 
 The tests that need no database:
@@ -780,6 +794,7 @@ src/landrelease_llm/
   answer/             prompt, chat models (Mistral; the local model through Ollama), the model choice, recording,
                       smoke test, terminal answers; rules/answer.json
   extraction/         the record extraction: check, run, evaluate, figures, load, ingest; rules/extraction.json
+  handover/           the AOAV point layers for LandRelease, written as GeoJSON files
   ui/app.py           the Ask page (Streamlit)
   ui/entry.py         the two-page app: Ask and Extraction
   ui/extraction_page.py  the Extraction page
