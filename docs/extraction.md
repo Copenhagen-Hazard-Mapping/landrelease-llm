@@ -14,6 +14,11 @@ The model is Gemma 4 26B A4B, run locally with Ollama. No extraction text goes t
 dataset is the Action on Armed Violence (AOAV) explosive-violence records for PLACE. Each run is evaluated against
 AOAV's own coding, translated through a crosswalk where needed. That coding is a reference, not ground truth.
 
+**Terms of the AOAV data.** Attribution: "Source: Action on Armed Violence (AOAV), explosive violence data". AOAV's
+terms of use are to be confirmed by CHM. Until they are, the data and everything derived from it are for internal use
+only: nothing derived from AOAV is published. The layers handed over to LandRelease place each record at its town, so
+their points are town centroids, never incident locations.
+
 This document describes the code as of commit `2d8b97a`. Commands are run from the repository root.
 
 ## Contents

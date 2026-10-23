@@ -61,7 +61,8 @@ it decides, and the source.
 
 ## Licences of dependencies added for the answer interface
 
-Each read from the installed package's metadata; added in the Gate 1 phase (`specs/2026-10-08-answer-ui/`).
+Each read from the installed package's metadata; added in the Gate 1 phase that built the answer interface
+(2026-10-08).
 
 | package | version locked | licence | used for |
 |---|---|---|---|
@@ -69,3 +70,13 @@ Each read from the installed package's metadata; added in the Gate 1 phase (`spe
 | `streamlit` | 1.65.0 | Apache-2.0 (`License-Expression`) | the interface, optional extra `ui` |
 
 `mistralai` (Apache-2.0) was removed on 2026-10-08, unused.
+
+## Data the code was built and evaluated on
+
+### AOAV explosive-violence records, PLACE
+
+- **Attribution:** "Source: Action on Armed Violence (AOAV), explosive violence data".
+- **Terms:** AOAV's terms of use are to be confirmed by CHM. Until they are, the data is for internal use only:
+  nothing derived from AOAV is published.
+- **Used for:** the record extraction ([`docs/extraction.md`](docs/extraction.md)) and the layers handed over to
+  LandRelease, whose points are town centroids, never incident locations.

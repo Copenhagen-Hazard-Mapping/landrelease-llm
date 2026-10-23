@@ -86,3 +86,13 @@ def test_the_readme_points_to_it() -> None:
 
 def test_no_shipped_document_names_the_local_specs() -> None:
     assert "specs/" not in _text()
+
+
+def test_it_and_the_provenance_state_the_aoav_terms_and_internal_use() -> None:
+    provenance = (REPO / "PROVENANCE.md").read_text(encoding="utf-8")
+    for text in (" ".join(_text().split()), " ".join(provenance.split())):
+        assert '"Source: Action on Armed Violence (AOAV), explosive violence data"' in text
+        assert "terms of use are to be confirmed by CHM" in text
+        assert "internal use only" in text
+        assert "nothing derived from AOAV is published" in text
+        assert "town centroids, never incident locations" in text
