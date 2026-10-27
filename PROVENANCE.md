@@ -66,7 +66,7 @@ Each read from the installed package's metadata; added in the Gate 1 phase that 
 
 | package | version locked | licence | used for |
 |---|---|---|---|
-| `httpx` | 0.28.1 | BSD-3-Clause (`License`) | the chat-model client, `src/landrelease_llm/answer/llm.py`; a direct dependency since 2026-10-08, transitive before |
+| `httpx` | 0.28.1 | BSD-3-Clause (`License`) | the chat-model client for both providers: Mistral in `src/landrelease_llm/answer/llm.py`, Ollama in `src/landrelease_llm/answer/ollama.py` and `src/landrelease_llm/extraction/client.py`; a direct dependency since 2026-10-08, transitive before |
 | `streamlit` | 1.65.0 | Apache-2.0 (`License-Expression`) | the interface, optional extra `ui` |
 
 `mistralai` (Apache-2.0) was removed on 2026-10-08, unused.
