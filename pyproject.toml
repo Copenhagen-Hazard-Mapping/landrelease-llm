@@ -30,6 +30,7 @@ dependencies = [
     "pdfplumber>=0.11.10",
     "numpy>=2.4.6",
     "matplotlib>=3.11.2",
+    "defusedxml>=0.7.1",
 ]
 
 [project.optional-dependencies]
@@ -42,7 +43,9 @@ embeddings = [
 eval = ["ranx>=0.3.21"]
 dev = ["pytest>=9.1.1", "ruff>=0.16.9"]
 # The answer interface for Gate 1; 1.31 is the first release with st.write_stream.
-ui = ["streamlit>=1.31"]
+ui = [
+    "streamlit>=1.67",
+]
 
 [tool.ruff]
 line-length = 120

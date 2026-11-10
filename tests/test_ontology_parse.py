@@ -384,3 +384,9 @@ def test_an_exact_canonical_name_wins_over_names_that_only_coincide_once_normali
         ("t-mine:landmine|at mine|pmn 2 mine", "PMN two"),
     ]
     assert parsed.issues == ["canonical name 'pmn-2  MINE' matches 2 concepts; its synonym 'X2' is not attached"]
+
+
+def test_openpyxl_parses_the_workbooks_with_defusedxml() -> None:
+    """Both workbook readers (`ontology/workbook.py`, `extraction/crosswalk.py`) open their files with openpyxl, which
+    uses defusedxml once it is installed (M-09, Phase 1)."""
+    assert openpyxl.xml.DEFUSEDXML is True
