@@ -122,13 +122,15 @@ def guard_connection(host: str | None, port: int | str | None, dbname: str | Non
 _KEY_INSIDE = re.compile(r"([A-Z][A-Z0-9_]*)=")
 
 
-def read_env_file(path: Path = ENV_FILE) -> dict[str, str]:
-    """Return the keys of `.env` that have a value; an absent file gives an empty mapping.
+def read_env_file(path: Path | None = None) -> dict[str, str]:
+    """Return the keys of `.env` (`path`, by default `ENV_FILE` as it is at the call) that have a value; an absent
+    file gives an empty mapping.
 
     Refuses a file holding `DATABASE_URL`: the production URL belongs in the owner's shell only. Refuses a value that
     holds another key (`NAME=`), naming both keys and no value: a line appended without a line break before it
     (owner, 2026-10-06). Lower-case URL parameters (`?sslmode=require`) are not keys.
     """
+    path = ENV_FILE if path is None else path
     values = dotenv_values(path)
     if PRODUCTION_URL_KEY in values:
         raise ConfigError(f"{path} holds {PRODUCTION_URL_KEY}; remove it — it is set only in the owner's shell")

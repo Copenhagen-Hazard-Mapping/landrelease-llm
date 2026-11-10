@@ -56,6 +56,13 @@ def test_sources_all_allowed_pass() -> None:
     assert answer.check_sendable([_source(1, "public")], ("public",)) is None
 
 
+@pytest.mark.parametrize("sensitivity", [None, "", "restricted", "Public", "public "])
+def test_a_missing_unknown_misspelled_or_padded_sensitivity_is_refused(sensitivity: str | None) -> None:
+    """Deny by default (M-17): only an exact allowlisted value passes."""
+    with pytest.raises(NotSendable):
+        answer.check_sendable([_source(1, sensitivity)], ("public", "internal"))
+
+
 # Each model's own allowlist (package F, owner, 2026-10-16): `prepare_with`
 
 

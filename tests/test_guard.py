@@ -101,6 +101,20 @@ def test_env_file_gives_both_test_urls_and_leaves_environment_unchanged(
     assert "TEST_DATABASE_URL" in str(excinfo.value)
 
 
+def test_without_a_path_the_file_database_env_file_names_at_call_time_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The test setup points `database.ENV_FILE` elsewhere (M-17); a default bound at import would ignore that.
+    `dotenv_values` is recorded, not run, so no real `.env` is ever opened here."""
+    seen: list[Path] = []
+    monkeypatch.setattr(database, "dotenv_values", lambda path: seen.append(path) or {})
+    monkeypatch.setattr(database, "ENV_FILE", tmp_path / ".env")
+
+    database.read_env_file()
+
+    assert seen == [tmp_path / ".env"]
+
+
 def test_database_url_key_in_env_file_is_refused_naming_it(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
