@@ -8,6 +8,7 @@ Tests without a mark need no database: the fake model, and the record functions 
 marked `db` records into the test database at the head revision.
 """
 
+import contextlib
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -19,11 +20,21 @@ from alembic.config import Config
 
 from landrelease_llm.answer import record, terminal
 from landrelease_llm.answer.answer import Prepared, finish
-from landrelease_llm.answer.llm import ChatSettings, ChatUnavailable, FakeChatModel, Message, Reply, ReplyStream
-from landrelease_llm.answer.prompt import Source
+from landrelease_llm.answer.llm import (
+    LOCAL,
+    MISTRAL,
+    ChatSettings,
+    ChatUnavailable,
+    FakeChatModel,
+    Message,
+    Reply,
+    ReplyStream,
+)
+from landrelease_llm.answer.prompt import Source, load_answer_rules
 from landrelease_llm.database import ConfigError
 from landrelease_llm.prose import embed
 from landrelease_llm.retrieval import ask
+from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.grade import ChunkView
 
 SOURCES = (
@@ -204,6 +215,110 @@ def test_options_that_do_not_go_together_are_refused(extra: list[str], no_model:
         ask.main(["What is cancellation?", "--lang", "en", *extra])
     assert excinfo.value.code == 2
     assert no_model == []
+
+
+# The model asked (M-06): a named entry is sent what its entry allows; an unnamed server public chunks only
+
+ANSWER_RULES = load_answer_rules()
+GEMMA = ANSWER_RULES["models"]["gemma-local"]
+API_ENVIRON = {"LLM_MODEL": "mistral-large-4-0", "MISTRAL_API_KEY": "sk-FAKE-terminal-key"}
+RELAY_ENVIRON = {"LLM_BASE_URL": "http://127.0.0.1:4000/v1", "LLM_MODEL": "relay-model-1"}
+DEV_URL = "postgresql://u@127.0.0.1:5433/landrelease_llm_dev"
+
+
+def _choose(key: str | None, environ: Mapping[str, str]) -> terminal.Chosen:
+    return terminal.choose_model(key, environ, load_defaults(), ANSWER_RULES, ["vocab-document-type:report"], "abc1234")
+
+
+def test_a_named_local_entry_is_sent_what_its_entry_allows() -> None:
+    chosen = _choose("gemma-local", {})
+    assert (chosen.provider, chosen.allowed) == (LOCAL, tuple(GEMMA["sensitivity"]))
+    context = chosen.context
+    assert (context.provider, context.base_url_host, context.model_requested) == ("local", "127.0.0.1", GEMMA["name"])
+    assert context.retrieval["sensitivity"] == GEMMA["sensitivity"]
+    assert "internal" in chosen.allowed
+
+
+def test_a_named_local_entry_takes_nothing_from_llm_base_url_or_llm_model() -> None:
+    chosen = _choose("gemma-local", RELAY_ENVIRON | API_ENVIRON)
+    context = chosen.context
+    assert (context.base_url_host, context.model_requested) == ("127.0.0.1", GEMMA["name"])
+    assert chosen.allowed == tuple(GEMMA["sensitivity"])
+
+
+def test_a_named_api_entry_is_sent_public_chunks_only_and_only_over_the_mistral_api() -> None:
+    chosen = _choose("mistral-api", API_ENVIRON)
+    assert (chosen.provider, chosen.allowed) == (MISTRAL, ("public",))
+    assert chosen.context.retrieval["sensitivity"] == ["public"]
+    with pytest.raises(ConfigError, match="not the Mistral API"):
+        _choose("mistral-api", API_ENVIRON | {"LLM_BASE_URL": RELAY_ENVIRON["LLM_BASE_URL"]})
+
+
+def test_an_unknown_model_key_is_refused_naming_the_known_ones() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        _choose("other-model", API_ENVIRON)
+    assert all(name in str(excinfo.value) for name in ("'other-model'", "gemma-local", "mistral-api"))
+
+
+def test_without_a_model_key_an_unnamed_loopback_server_is_sent_public_chunks_only() -> None:
+    chosen = _choose(None, RELAY_ENVIRON)
+    assert chosen.allowed == ("public",)
+    assert chosen.context.retrieval["sensitivity"] == ["public"]
+    assert (chosen.context.provider, chosen.context.base_url_host) == ("local", "127.0.0.1")
+
+
+def test_ask_answer_hands_the_model_key_to_the_terminal(monkeypatch: pytest.MonkeyPatch, no_model: list[str]) -> None:
+    seen: list[tuple] = []
+    monkeypatch.setattr(terminal, "main", lambda *arguments: seen.append(arguments) or 0)
+    argv = ["What is cancellation?", "--lang", "en", "--answer", "--model", "gemma-local", "--code-revision", "abc1234"]
+    assert ask.main(argv) == 0
+    assert seen == [("What is cancellation?", "en", [], "abc1234", "gemma-local")]
+
+
+def test_a_model_key_without_answer_is_refused(no_model: list[str]) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        ask.main(["What is cancellation?", "--lang", "en", "--model", "gemma-local"])
+    assert excinfo.value.code == 2
+
+
+def test_with_a_named_local_model_the_digest_is_checked_and_internal_chunks_are_retrieved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    class Local:
+        """Stands in for `OllamaAnswerModel`: no request."""
+
+        def __init__(self, settings: Any) -> None:
+            calls["model"] = settings.model
+
+        def identify(self) -> None:
+            calls["identified"] = True
+
+        def needs_warm_up(self) -> bool:
+            return False
+
+        def close(self) -> None:
+            calls["closed"] = True
+
+    def prepare_with(conn: Any, question: str, lang: str, vector: Any, provider: Any, allowed: Any, *rest: Any) -> Any:
+        calls["allowed"] = allowed
+        return _prepared()
+
+    monkeypatch.setattr(terminal, "OllamaAnswerModel", Local)
+    monkeypatch.setattr(terminal, "read_env_file", lambda: {"DEV_DATABASE_URL": DEV_URL})
+    monkeypatch.setattr(embed, "load_query_encoder", lambda: lambda question: [0.0])
+    monkeypatch.setattr(terminal.psycopg, "connect", lambda url, connect_timeout: contextlib.nullcontext("conn"))
+    monkeypatch.setattr(terminal, "prepare_with", prepare_with)
+    monkeypatch.setattr(terminal, "run", lambda conn, prepared, model, context, write, clock: 0)
+
+    assert terminal.main("What is cancellation?", "en", [], "abc1234", "gemma-local") == 0
+    assert calls == {
+        "model": GEMMA["name"],
+        "identified": True,
+        "allowed": tuple(GEMMA["sensitivity"]),
+        "closed": True,
+    }
 
 
 # Against the test database

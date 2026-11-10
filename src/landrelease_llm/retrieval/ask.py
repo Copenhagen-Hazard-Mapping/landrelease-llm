@@ -69,15 +69,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--doc-type", action="append", default=[], help="a document-type concept ID; repeatable")
     parser.add_argument("--answer", action="store_true", help="answer with the chat model and record it (Gate 1)")
     parser.add_argument("--code-revision", help="with --answer; else LANDRELEASE_CODE_REVISION")
+    parser.add_argument("--model", help="with --answer: a model named in answer/rules/answer.json (M-06)")
     args = parser.parse_args(argv)
     if args.answer:
         if args.method is not None or args.k is not None:
             parser.error("--answer retrieves as the interface does; --method and --k do not go with it")
         from landrelease_llm.answer import terminal
 
-        return terminal.main(args.question, args.lang, args.doc_type, args.code_revision)
+        return terminal.main(args.question, args.lang, args.doc_type, args.code_revision, args.model)
     if args.code_revision is not None:
         parser.error("--code-revision goes with --answer only")
+    if args.model is not None:
+        parser.error("--model goes with --answer only")
     method = "rrf" if args.method is None else args.method
     k = 10 if args.k is None else args.k
     from landrelease_llm.prose.embed import QUIET_LOGGERS, load_query_encoder  # BGE-M3: the `embeddings` extra

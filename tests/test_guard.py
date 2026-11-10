@@ -234,3 +234,70 @@ def test_the_interface_url_is_its_own_key_in_env_file_guarded_like_the_developme
     with pytest.raises(GuardError) as excinfo:
         database.require_ui_url({"UI_DATABASE_URL": "postgresql://u@localhost:5432/landrelease"})
     assert "'5432'" in str(excinfo.value)
+
+
+# libpq's environment (M-07): parameters the URL leaves out are taken from it, so the guard would judge the wrong server
+
+TEST_URL = "postgresql://u@127.0.0.1:5433/landrelease_llm_test"
+DEV_URL = "postgresql://u@127.0.0.1:5433/landrelease_llm_dev"
+
+
+@pytest.mark.parametrize("variable", ["PGHOST", "PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE"])
+@pytest.mark.parametrize(
+    "check",
+    [
+        lambda: database.guard_test_url(TEST_URL),
+        lambda: database.require_dev_url({"DEV_DATABASE_URL": DEV_URL}),
+        lambda: database.require_ui_url({"UI_DATABASE_URL": DEV_URL}),
+    ],
+    ids=["test", "development", "interface"],
+)
+def test_a_libpq_variable_that_could_reach_another_server_is_refused_naming_it_not_its_value(
+    monkeypatch: pytest.MonkeyPatch, variable: str, check: object
+) -> None:
+    monkeypatch.setenv(variable, "fake-value-never-shown")
+    with pytest.raises(GuardError) as excinfo:
+        check()
+    assert variable in str(excinfo.value)
+    assert "fake-value-never-shown" not in str(excinfo.value)
+
+
+def test_without_those_variables_the_urls_pass() -> None:
+    database.guard_test_url(TEST_URL)
+    assert database.require_dev_url({"DEV_DATABASE_URL": DEV_URL}) == DEV_URL
+
+
+@pytest.mark.parametrize("hostaddr", ["127.0.0.1", "::1"])
+def test_a_connection_to_a_loopback_address_passes_the_address_check(hostaddr: str) -> None:
+    database.guard_hostaddr(hostaddr)
+
+
+@pytest.mark.parametrize("hostaddr", ["REMOVED", "192.0.2.1", "2001:db8::1", "", "localhost"])
+def test_a_connection_to_any_other_address_is_refused_naming_it(hostaddr: str) -> None:
+    with pytest.raises(GuardError) as excinfo:
+        database.guard_hostaddr(hostaddr)
+    assert f"'{hostaddr}'" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("check", "missing"),
+    [
+        (lambda: database.guard_test_url("postgresql://u@:5433/x_test"), "names no host"),
+        (lambda: database.guard_test_url("postgresql://u@127.0.0.1/x_test"), "names no port"),
+        (lambda: database.guard_test_url("postgresql://u@127.0.0.1:5433/"), "names no database"),
+        (
+            lambda: database.require_dev_url({"DEV_DATABASE_URL": "postgresql://u@127.0.0.1/landrelease_llm_dev"}),
+            "no port",
+        ),
+        (lambda: database.require_ui_url({"UI_DATABASE_URL": "postgresql://u@127.0.0.1:5433/"}), "no database"),
+    ],
+)
+def test_host_port_and_database_must_be_explicit_so_pgport_and_pgdatabase_cannot_fill_a_gap(
+    monkeypatch: pytest.MonkeyPatch, check: object, missing: str
+) -> None:
+    """libpq fills an omitted part from `PGPORT`, `PGDATABASE` (and `PGHOST`, refused anyway); a guarded URL may omit
+    none."""
+    monkeypatch.setenv("PGPORT", "9999")
+    monkeypatch.setenv("PGDATABASE", "elsewhere_test")
+    with pytest.raises(GuardError, match=missing):
+        check()

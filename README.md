@@ -88,7 +88,7 @@ Settings come from two places:
 | `DEV_DATABASE_URL` | The development database `landrelease_llm_dev`. Ingestion, retrieval, grading, evaluation and `ask --answer` use it. | `.env` only |
 | `UI_DATABASE_URL` | The web interface's own connection to the development database. | `.env` only |
 | `LLM_MODEL` | The Mistral model: a dated model ID, such as `mistral-large-4-0`, for the Mistral choice on the Ask page, `ask --answer` and the smoke test. There is no default. An alias with `latest` is refused. | process environment, else `.env` |
-| `LLM_BASE_URL` | The Mistral API. The default is `https://api.mistral.ai/v1`. The Ask page's Mistral choice accepts only it. `ask --answer` and the smoke test also accept a local server on a loopback address. | process environment, else `.env` |
+| `LLM_BASE_URL` | The Mistral API. The default is `https://api.mistral.ai/v1`. The Ask page's Mistral choice accepts only it. `ask --answer` and the smoke test also accept a local server on a loopback address; `ask --answer` sends it public documents only, because nothing checks what listens there. | process environment, else `.env` |
 
 For these two, a value in the process environment wins over `.env`.
 
@@ -463,12 +463,16 @@ from `--code-revision`, else from `LANDRELEASE_CODE_REVISION`. Without either, n
 `--answer` retrieves exactly as the web interface does, so it refuses the retrieval options:
 
 - `--method` and `--k` are refused with `--answer`.
-- `--code-revision` is refused without `--answer`.
+- `--code-revision` and `--model` are refused without `--answer`.
 
 The command uses `DEV_DATABASE_URL`.
 
-The model is `LLM_MODEL` at `LLM_BASE_URL`, Mistral by default, not the Ask page's local model. A local server on a
-loopback address is accepted too.
+The model is `LLM_MODEL` at `LLM_BASE_URL`, Mistral by default. A local server on a loopback address is accepted too,
+but it is sent public documents only: it is known only by its address, and nothing checks what listens there.
+
+`--model <key>` asks a model of the Ask page instead: `gemma-local` or `mistral-api`, the keys of the `models` block in
+`src/landrelease_llm/answer/rules/answer.json`. That model's own list decides which documents it is sent, as on the
+Ask page. The local model is checked by its digest before the question is asked.
 
 ## Checking the model connection
 
@@ -753,6 +757,13 @@ These messages come from the code. `<…>` stands for the value in your setup.
   Leave out `--method` and `--k`.
 - **`--code-revision goes with --answer only`**
   Leave out `--code-revision`, or add `--answer`.
+- **`--model goes with --answer only`**
+  Leave out `--model`, or add `--answer`.
+- **`--model '<key>' is not one of the models in answer/rules/answer.json: [...]`**
+  Use one of the keys listed.
+- **`<variable> is set in the process environment and could reach another server; unset it`**
+  `PGHOST`, `PGHOSTADDR`, `PGSERVICE` or `PGSERVICEFILE` is exported in your shell. libpq would use it instead of
+  what the URL leaves out. Unset it for the local commands.
 - **`refused, nothing written: <document>: chunk seq <n> has <k> grades; its <fields> would change`** (or `it would
   be deleted`)
   The ingestion would change a graded chunk. Nothing was written. Decide about the grades before ingesting again.
@@ -829,7 +840,8 @@ read source data from paths outside the repository.
     whose list goes beyond `external_sensitivity`;
   - `prepare_with` (`src/landrelease_llm/answer/answer.py`) restricts the Ask page's retrieval to the chosen model's
     list;
-  - `sendable_sensitivity` (same file) is the allowlist of `ask --answer`;
+  - `sendable_sensitivity` (same file) is the allowlist of `ask --answer` without `--model`: public only for
+    Mistral and for a loopback server named only by its address;
   - `check_sendable` (same file) refuses any other chunk before anything is sent, and for an external provider any
     chunk outside `external_sensitivity`.
 - The extraction sends nothing to an external service: its client refuses a base URL that is not loopback. Its

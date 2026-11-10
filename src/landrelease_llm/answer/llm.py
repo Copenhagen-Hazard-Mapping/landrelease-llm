@@ -65,17 +65,23 @@ KEY_REMOVED = "[key removed]"
 class Provider:
     """What differs between providers. `key_variable` None: the server takes no key. `stream_options` None: usage
     arrives in the stream's last event without asking — Mistral, verified for mistral-medium-2604 and
-    mistral-large-2512 (the owner's smoke runs) and mistral-large-4-0 (the owner's curl stream), 2026-10-12."""
+    mistral-large-2512 (the owner's smoke runs) and mistral-large-4-0 (the owner's curl stream), 2026-10-12.
+    `named` False: a server known only by its loopback host, whose identity nothing checks, so it is sent what an
+    external provider is (M-06); a local model named in `answer/rules/answer.json` is `LOCAL`."""
 
     name: str
     external: bool
     key_variable: str | None
     stream_options: Mapping[str, Any] | None
+    named: bool = True
 
 
 MISTRAL = Provider("mistral", external=True, key_variable="MISTRAL_API_KEY", stream_options=None)
 LOCAL = Provider("local", external=False, key_variable=None, stream_options={"include_usage": True})
-PROVIDERS: Mapping[str, Provider] = {"api.mistral.ai": MISTRAL} | {host: LOCAL for host in LOOPBACK_HOSTS}
+UNNAMED_LOCAL = Provider(
+    "local", external=False, key_variable=None, stream_options={"include_usage": True}, named=False
+)
+PROVIDERS: Mapping[str, Provider] = {"api.mistral.ai": MISTRAL} | {host: UNNAMED_LOCAL for host in LOOPBACK_HOSTS}
 KEY_VARIABLES = frozenset(p.key_variable for p in PROVIDERS.values() if p.key_variable)
 
 
@@ -316,7 +322,8 @@ def _stream_events(lines: Iterator[str]) -> Iterator[Mapping[str, Any]]:
 
 
 class OpenAICompatibleChatModel:
-    """Chat completions at `<base URL>/chat/completions`; `transport` is for tests (`httpx.MockTransport`)."""
+    """Chat completions at `<base URL>/chat/completions`; `transport` is for tests (`httpx.MockTransport`). Proxy
+    variables apply to an external provider only (D1); a local server is reached directly (M-01)."""
 
     def __init__(self, settings: ChatSettings, transport: httpx.BaseTransport | None = None) -> None:
         self.settings = settings
@@ -326,6 +333,7 @@ class OpenAICompatibleChatModel:
             headers=headers,
             timeout=httpx.Timeout(settings.timeout_s, connect=settings.connect_timeout_s),
             transport=transport,
+            trust_env=settings.provider.external,
         )
 
     def __repr__(self) -> str:

@@ -11,9 +11,13 @@ development database. The production URL comes only from the process environment
 owner for the production steps.
 
 This module opens no connection and never writes to the process environment. Error messages name
-the offending value but never the password.
+the offending value but never the password. The test and local guards also refuse when the process environment sets
+a libpq variable that would reach another server (`PGHOST`, `PGHOSTADDR`, `PGSERVICE`, `PGSERVICEFILE`, M-07):
+libpq fills what the URL leaves out from it, so the URL alone would not say where a connection goes.
 """
 
+import ipaddress
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -36,6 +40,8 @@ TEST_PORT = "5433"
 TEST_DATABASE_SUFFIX = "_test"
 # libpq parameters that would reach a server other than the one `host` names.
 REFUSED_PARAMETERS = ("hostaddr", "service")
+# The same, as libpq reads them from the process environment (M-07).
+REFUSED_VARIABLES = ("PGHOST", "PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE")
 
 
 class GuardError(ValueError):
@@ -44,6 +50,23 @@ class GuardError(ValueError):
 
 class ConfigError(ValueError):
     """A connection setting that is missing or in the wrong place."""
+
+
+def _check_environment() -> None:
+    """Refuse a libpq variable in the process environment that could reach another server; named, never its value."""
+    for name in REFUSED_VARIABLES:
+        if os.environ.get(name):
+            raise GuardError(f"{name} is set in the process environment and could reach another server; unset it")
+
+
+def guard_hostaddr(hostaddr: str) -> None:
+    """Refuse an open connection whose server address (libpq's `hostaddr`) is not a loopback address (M-07)."""
+    try:
+        loopback = ipaddress.ip_address(hostaddr).is_loopback
+    except ValueError:
+        loopback = False
+    if not loopback:
+        raise GuardError(f"the connection reached address '{hostaddr}', which is not loopback")
 
 
 def _check_host(params: Mapping[str, str]) -> None:
@@ -80,6 +103,7 @@ def guard_test_url(url: str) -> None:
     libpq would connect. Host, port and database must each be explicit: an omitted one would be
     filled from `PGHOST`, `PGPORT` or `PGDATABASE`.
     """
+    _check_environment()
     params = conninfo_to_dict(url)
     _check_host(params)
     _check_port(params)
@@ -102,6 +126,7 @@ def guard_local_url(url: str) -> None:
     Loopback host and port 5433 as for `guard_test_url`; the database is `landrelease_llm_dev` or
     ends in `_test`. Never used by the test setup, which keeps `guard_test_url`.
     """
+    _check_environment()
     params = conninfo_to_dict(url)
     _check_host(params)
     _check_port(params)

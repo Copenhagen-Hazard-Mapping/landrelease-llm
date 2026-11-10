@@ -17,7 +17,7 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 
-from landrelease_llm.database import TEST_ADMIN_URL_KEY, TEST_URL_KEY, require_test_url
+from landrelease_llm.database import TEST_ADMIN_URL_KEY, TEST_URL_KEY, guard_hostaddr, require_test_url
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +58,8 @@ def name_of_test_database(env: Mapping[str, str]) -> str:
 def admin_connection(env: Mapping[str, str]) -> Iterator[psycopg.Connection]:
     """An autocommit connection to the admin database, from its guarded URL in `.env`.
 
-    Raises `ConnectionError` naming the container when it cannot be reached.
+    Raises `ConnectionError` naming the container when it cannot be reached, and `GuardError` when the connection
+    reached an address that is not loopback (`conn.info.hostaddr`, M-07).
     """
     url = require_test_url(env, TEST_ADMIN_URL_KEY)
     try:
@@ -66,4 +67,5 @@ def admin_connection(env: Mapping[str, str]) -> Iterator[psycopg.Connection]:
     except psycopg.OperationalError as exc:
         raise ConnectionError(f"{UNREACHABLE} ({exc})") from exc
     with admin:
+        guard_hostaddr(admin.info.hostaddr)
         yield admin

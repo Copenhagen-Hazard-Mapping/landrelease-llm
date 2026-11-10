@@ -180,7 +180,8 @@ def _context_length(show: Mapping[str, Any]) -> int | None:
 
 
 class OllamaChatModel:
-    """Ollama at the settings' base URL; `transport` is for tests (`httpx.MockTransport`)."""
+    """Ollama at the settings' base URL; `transport` is for tests (`httpx.MockTransport`). Proxy variables are ignored
+    (`trust_env=False`, M-01): the request carries internal text in plain HTTP to loopback, never through a proxy."""
 
     def __init__(self, settings: OllamaSettings, transport: httpx.BaseTransport | None = None) -> None:
         self.settings = settings
@@ -188,6 +189,7 @@ class OllamaChatModel:
             base_url=_local_base_url(settings.base_url),
             timeout=httpx.Timeout(settings.reply_timeout_s, connect=settings.connect_timeout_s),
             transport=transport,
+            trust_env=False,
         )
 
     def __repr__(self) -> str:

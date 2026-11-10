@@ -7,11 +7,12 @@ Retrieval as it is (`retrieval.retrieve`, `retrieval.search`), unchanged: a ques
 searched by RRF over BM25 and dense; in a language it does not hold, dense only — BM25 has no index there. The
 languages come from `rag.chunk.lang`, never from a constant. The sources are the top `sources_k` of that ranking.
 
-What may be sent depends on the provider's own `external` (`llm.PROVIDERS`), never on its host: an external provider
-gets only the sensitivities in `external_sensitivity` (`public`), and retrieval is restricted to them, so the top
-`sources_k` stays full. `check_sendable` refuses anything else once more, before the messages are built. The Ask
-page gives each model its own allowlist (`prepare_with`, package F, owner, 2026-10-16); an external provider's sources
-are still checked against `external_sensitivity`.
+What may be sent depends on the provider's own `external` and `named` (`llm.PROVIDERS`), never on its host: an
+external provider, and an unnamed loopback server (M-06), get only the sensitivities in `external_sensitivity`
+(`public`), and retrieval is restricted to them, so the top `sources_k` stays full. `check_sendable` refuses anything
+else once more, before the messages are built. The Ask page and `ask --answer --model` give each model its own
+allowlist (`prepare_with`, package F, owner, 2026-10-16); an external provider's sources are still checked against
+`external_sensitivity`.
 
 Each question on its own, no history (Q6). `prepare` retrieves and builds the messages; `complete` calls the model,
 `finish` assesses a streamed reply. Nothing is recorded here (revision 0005, group 3) and nothing imports Streamlit.
@@ -58,10 +59,10 @@ class Answered:
 
 
 def sendable_sensitivity(provider: Provider, defaults: Mapping[str, Any], rules: Mapping[str, Any]) -> tuple[str, ...]:
-    """The sensitivities the provider may be sent: retrieval's allowlist, for an external provider only those in
-    `external_sensitivity`."""
+    """The sensitivities the provider may be sent: retrieval's allowlist for a named local model; for an external
+    provider, and for an unnamed loopback server (M-06), only those in `external_sensitivity`."""
     allowed = tuple(defaults["sensitivity"])
-    if not provider.external:
+    if not provider.external and provider.named:
         return allowed
     return tuple(value for value in allowed if value in rules["external_sensitivity"])
 

@@ -549,3 +549,19 @@ def test_the_providers_message_is_none_for_a_5xx_or_a_body_without_one_and_never
             _model(settings, recorder).complete(MESSAGES)
         messages.append(excinfo.value.provider_message)
     assert messages == [None, None, "bad key [key removed]"]
+
+
+@pytest.mark.parametrize(("base_url", "proxied"), [(LOCAL_URL, False), (MISTRAL_URL, True)])
+def test_proxy_variables_apply_to_the_mistral_api_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base_url: str, proxied: bool
+) -> None:
+    """M-01 and D1: a local server is reached directly; the Mistral API, which carries public text only, may need the
+    network's proxy."""
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://proxy.invalid:3128")
+    model = llm.OpenAICompatibleChatModel(_settings(tmp_path, LLM_BASE_URL=base_url))
+    try:
+        url = httpx.URL(f"{base_url}/chat/completions")
+        assert (model._client._transport_for_url(url) is not model._client._transport) is proxied
+    finally:
+        model.close()

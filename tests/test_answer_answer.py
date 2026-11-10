@@ -7,6 +7,8 @@ Tests without a mark need no database and use the fake model. Tests marked `db` 
 revision and a synthetic English-only corpus: two documents, one `public`, one `internal`; hand-made unit vectors.
 """
 
+from pathlib import Path
+
 import psycopg
 import pytest
 from alembic import command
@@ -14,7 +16,7 @@ from alembic.config import Config
 
 from landrelease_llm.answer import answer
 from landrelease_llm.answer.answer import NotSendable, Prepared
-from landrelease_llm.answer.llm import LOCAL, MISTRAL, FakeChatModel, Message
+from landrelease_llm.answer.llm import LOCAL, MISTRAL, ChatSettings, FakeChatModel, Message
 from landrelease_llm.answer.prompt import Source
 from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.grade import ChunkView
@@ -43,6 +45,17 @@ def test_an_external_provider_may_be_sent_public_chunks_only() -> None:
 
 def test_a_local_provider_may_be_sent_what_retrieval_allows() -> None:
     assert answer.sendable_sensitivity(LOCAL, DEFAULTS, RULES) == ("public", "internal")
+
+
+def test_an_unnamed_loopback_server_is_sent_public_chunks_only(tmp_path: Path) -> None:
+    """M-06: what listens on a loopback port is not checked, so it is not trusted with internal chunks; only a model
+    named in the rules is (`ask --answer --model`, the Ask page)."""
+    environ = {"LLM_BASE_URL": "http://127.0.0.1:4000/v1", "LLM_MODEL": "relay-model-1"}
+    settings = ChatSettings.from_environment(environ, tmp_path / ".env")
+    allowed = answer.sendable_sensitivity(settings.provider, DEFAULTS, RULES)
+    assert allowed == ("public",)
+    with pytest.raises(NotSendable):
+        answer.check_sendable([_source(1, "internal")], allowed)
 
 
 def test_a_source_not_allowed_for_the_provider_is_refused_before_sending_naming_its_chunk() -> None:

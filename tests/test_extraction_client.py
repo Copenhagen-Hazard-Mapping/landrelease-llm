@@ -396,3 +396,15 @@ def test_errors_name_the_class_and_never_the_body() -> None:
     with pytest.raises(ChatError) as caught:
         _model(recorder).chat(MESSAGES, Legs)
     assert "secret body text" not in str(caught.value)
+
+
+def test_the_ollama_client_ignores_proxy_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """M-01: a proxy in the environment never sees a request to the local model (internal text in plain HTTP)."""
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://proxy.invalid:3128")
+    model = OllamaChatModel(OllamaSettings.from_rules(_rules()))
+    try:
+        url = httpx.URL("http://127.0.0.1:11434/api/chat")
+        assert model._client._transport_for_url(url) is model._client._transport
+    finally:
+        model.close()

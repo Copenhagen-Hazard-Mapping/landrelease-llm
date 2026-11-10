@@ -4,7 +4,12 @@
 """`ask --answer`, the terminal fallback for the demo (Gate 1, VA.8) — run by the owner.
 
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.retrieval.ask "<question>" --lang <code> --answer \\
-        [--doc-type <concept ID>] [--code-revision <sha>])
+        [--model <key>] [--doc-type <concept ID>] [--code-revision <sha>])
+
+`--model` names an entry of `answer/rules/answer.json`'s `models` block, as the Ask page offers them: the entry's
+own `sensitivity` decides what it is sent, and a local entry is the pinned Ollama model, its digest checked. Without
+it, `LLM_BASE_URL` and `LLM_MODEL` give the model; a loopback server named only by its host is sent public chunks
+only (M-06), since nothing checks what listens there.
 
 The same answer as the interface: retrieval, prompt and model through `answer.answer`; the answer streamed to the
 terminal, then the retrieval used, the flags, the "not in the sources" state, the token counts and the numbered
@@ -18,18 +23,42 @@ import logging
 import os
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 
 import psycopg
 
-from landrelease_llm.answer.answer import Answered, Prepared, finish, prepare
+from landrelease_llm.answer.answer import Answered, Prepared, finish, prepare_with, sendable_sensitivity
 from landrelease_llm.answer.display import excerpt, flags_label, retrieval_label, tokens_label
-from landrelease_llm.answer.llm import ChatError, ChatModel, ChatSettings, OpenAICompatibleChatModel
+from landrelease_llm.answer.llm import ChatError, ChatModel, ChatSettings, OpenAICompatibleChatModel, Provider
+from landrelease_llm.answer.models import OLLAMA, mistral_settings, model_choices
+from landrelease_llm.answer.ollama import OllamaAnswerModel, ollama_settings
 from landrelease_llm.answer.prompt import NO_HEADING, Source, load_answer_rules
-from landrelease_llm.answer.record import CallContext, call_context, code_revision, record_answer, record_failure
+from landrelease_llm.answer.record import (
+    CallContext,
+    ModelCall,
+    call_context,
+    code_revision,
+    model_context,
+    record_answer,
+    record_failure,
+)
 from landrelease_llm.database import ConfigError, read_env_file, require_dev_url
+from landrelease_llm.extraction.client import OllamaSettings
 from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.grade import pages_label
+
+
+@dataclass(frozen=True)
+class Chosen:
+    """The model `ask --answer` asks: how to open its client, its provider, the sensitivities it may be sent and the
+    context its answers are recorded with."""
+
+    open: Callable[[], ChatModel]
+    provider: Provider
+    allowed: tuple[str, ...]
+    context: CallContext
 
 
 def _source_line(source: Source) -> str:
@@ -87,11 +116,76 @@ def _write(text: str) -> None:
     sys.stdout.flush()
 
 
-def main(question: str, lang: str, doc_types: Sequence[str], given_revision: str | None) -> int:
-    """`ask --answer`; 2 when the code revision, the model settings or the database URL are missing."""
+def _open_local(settings: OllamaSettings) -> ChatModel:
+    """The named local model, its digest checked and warmed up when cold, as on the Ask page (R10, R11)."""
+    model = OllamaAnswerModel(settings)
+    model.identify()
+    if model.needs_warm_up():
+        model.warm_up()
+    return model
+
+
+def _from_environment(
+    environ: Mapping[str, str],
+    defaults: Mapping[str, Any],
+    rules: Mapping[str, Any],
+    doc_types: Sequence[str],
+    revision: str,
+) -> Chosen:
+    """`LLM_BASE_URL` and `LLM_MODEL` as before; an unnamed loopback server is sent public chunks only (M-06)."""
+    settings = ChatSettings.from_environment(environ)
+    allowed = sendable_sensitivity(settings.provider, defaults, rules)
+    context = call_context(settings, defaults, rules, doc_types, revision)
+    return Chosen(lambda: OpenAICompatibleChatModel(settings), settings.provider, allowed, context)
+
+
+def _named(
+    key: str,
+    environ: Mapping[str, str],
+    defaults: Mapping[str, Any],
+    rules: Mapping[str, Any],
+    doc_types: Sequence[str],
+    revision: str,
+) -> Chosen:
+    """The entry `key` of `answer.json`'s `models` block, sent what its own `sensitivity` allows, as on the Ask page."""
+    choices = model_choices(rules, defaults)
+    if key not in choices:
+        raise ConfigError(f"--model '{key}' is not one of the models in answer/rules/answer.json: {sorted(choices)}")
+    choice = choices[key]
+    if choice.client == OLLAMA:
+        local = ollama_settings(choice.entry)
+        call = ModelCall(choice.provider.name, local.base_url, local.model, choice.sensitivity)
+        context = model_context(call, defaults, rules, doc_types, revision)
+        return Chosen(lambda: _open_local(local), choice.provider, choice.sensitivity, context)
+    api = mistral_settings(environ)
+    call = ModelCall(api.provider.name, api.base_url, api.model, choice.sensitivity)
+    context = model_context(call, defaults, rules, doc_types, revision)
+    return Chosen(lambda: OpenAICompatibleChatModel(api), choice.provider, choice.sensitivity, context)
+
+
+def choose_model(
+    key: str | None,
+    environ: Mapping[str, str],
+    defaults: Mapping[str, Any],
+    rules: Mapping[str, Any],
+    doc_types: Sequence[str],
+    revision: str,
+) -> Chosen:
+    """The model named by `--model`, else the one `LLM_BASE_URL` and `LLM_MODEL` give; ConfigError if not."""
+    if key is None:
+        return _from_environment(environ, defaults, rules, doc_types, revision)
+    return _named(key, environ, defaults, rules, doc_types, revision)
+
+
+def main(
+    question: str, lang: str, doc_types: Sequence[str], given_revision: str | None, model_key: str | None = None
+) -> int:
+    """`ask --answer [--model <key>]`; 2 when the code revision, the model or the database URL are missing, 1 when the
+    named local model is not available."""
+    defaults, rules = load_defaults(), load_answer_rules()
     try:
         revision = code_revision(given_revision, os.environ)
-        settings = ChatSettings.from_environment(os.environ)
+        chosen = choose_model(model_key, os.environ, defaults, rules, doc_types, revision)
         url = require_dev_url(read_env_file())
     except ConfigError as error:
         sys.stderr.write(f"{error}\n")
@@ -101,13 +195,18 @@ def main(question: str, lang: str, doc_types: Sequence[str], given_revision: str
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     for noisy in QUIET_LOGGERS:
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    encode, defaults, rules = load_query_encoder(), load_defaults(), load_answer_rules()
-    context = call_context(settings, defaults, rules, doc_types, revision)
-    model = OpenAICompatibleChatModel(settings)
+    encode = load_query_encoder()
+    try:
+        model = chosen.open()
+    except ChatError as error:
+        sys.stderr.write(f"the model is not available: {error}\n")
+        return 1
     try:
         with psycopg.connect(url, connect_timeout=5) as conn:
             vector = encode(question)
-            prepared = prepare(conn, question, lang, vector, settings.provider, defaults, rules, doc_types)
-            return run(conn, prepared, model, context, _write, time.monotonic)
+            prepared = prepare_with(
+                conn, question, lang, vector, chosen.provider, chosen.allowed, defaults, rules, doc_types
+            )
+            return run(conn, prepared, model, chosen.context, _write, time.monotonic)
     finally:
         model.close()
