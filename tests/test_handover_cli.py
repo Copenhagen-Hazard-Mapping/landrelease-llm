@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from handover_fixture import scene
 
+from landrelease_llm import limits
 from landrelease_llm.database import ConfigError
 from landrelease_llm.extraction import paths
 from landrelease_llm.handover import __main__ as command
@@ -52,7 +53,7 @@ def test_a_hash_mismatch_exits_1_naming_both_hashes(
     with caplog.at_level(logging.ERROR, "landrelease_llm.handover"):
         assert command.main(_argv(files)) == 1
     assert recorded in caplog.text
-    assert aoav.sha256_file(files["corpus"]) in caplog.text
+    assert aoav.sha256_file(files["corpus"], limits.GEOJSON_MAX_BYTES) in caplog.text
     assert list(files["layers"].iterdir()) == []
 
 

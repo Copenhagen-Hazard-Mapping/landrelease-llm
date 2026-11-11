@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from landrelease_llm import limits
 from landrelease_llm.extraction.problems import Problem, refuse_if_any
 
 logger = logging.getLogger("landrelease_llm.extraction.corpus")
@@ -75,6 +76,7 @@ def id_problems(ids: Sequence[str | None], field: str) -> list[Problem]:
 def read_corpus(path: Path, rules: Mapping[str, Any]) -> list[Record]:
     """Every record of the corpus file; refused when an ID is missing or repeated."""
     corpus = rules["corpus"]
+    limits.refuse_large(path, limits.GEOJSON_MAX_BYTES)
     features = json.loads(path.read_text(encoding="utf-8"))["features"]
     properties = [feature.get("properties") or {} for feature in features]
     ids = [_identifier(p.get(corpus["id_field"])) for p in properties]

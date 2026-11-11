@@ -49,6 +49,7 @@ from landrelease_llm.answer.llm import (
     Message,
 )
 from landrelease_llm.database import LOOPBACK_HOSTS, ConfigError
+from landrelease_llm.safe_text import terminal_safe
 
 logger = logging.getLogger("landrelease_llm.extraction.client")
 
@@ -253,7 +254,8 @@ class OllamaChatModel:
             raise ModelNotPinned(f"ollama: model '{name}' is not in /api/tags; pull it under that name")
         digest = entry.get("digest") or ""
         if not digest.startswith(prefix):
-            raise ModelNotPinned(f"ollama: model '{name}' has digest {digest[:12]}, expected {prefix}")
+            shown = terminal_safe(digest[:12])  # Ollama's text (M-24)
+            raise ModelNotPinned(f"ollama: model '{name}' has digest {shown}, expected {prefix}")
         show = self._request("POST", "/api/show", {"model": name}, timeout)
         version = self._request("GET", "/api/version", None, timeout).get("version")
         quantisation = (show.get("details") or {}).get("quantization_level")

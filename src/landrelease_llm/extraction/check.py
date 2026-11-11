@@ -18,7 +18,6 @@ Everything that would stop a run is listed at the end, and the exit code is 1 th
 values, boundary names and counts; never a description. It writes nothing and connects to nothing.
 """
 
-import json
 import logging
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -48,6 +47,7 @@ from landrelease_llm.extraction.gazetteer import (
     district_provinces,
     district_table_problems,
     holders,
+    read_district_table,
     read_units,
 )
 from landrelease_llm.extraction.names import NameRules
@@ -166,7 +166,7 @@ def check_gazetteer(state: CheckState, inputs: CheckInputs, rules: Mapping[str, 
         state.problems.append(Problem("districts_file_unset", "GAZETTEER_DISTRICTS_FILE", "the run needs the table"))
         owner: dict[str, Any] = {}
     else:
-        table = json.loads(inputs.districts_file.read_text(encoding="utf-8"))
+        table = read_district_table(inputs.districts_file)
         state.problems += district_table_problems(table, districts, state.provinces, names)
         owner = {key: entry.get("province") for key, entry in table["districts"].items()}
         state.district_province = owner
@@ -197,7 +197,7 @@ def log_district_table(districts: Sequence[Unit], owner: Mapping[str, Any], spat
 def check_crosswalk(state: CheckState, inputs: CheckInputs, concepts: Mapping, rules: Mapping) -> xw.Crosswalk | None:
     layout = concepts["chm_crosswalk"]
     sheet = xw.read_chm_sheet(inputs.ontology_dir / layout["file"], layout)
-    owner = json.loads(inputs.crosswalk_file.read_text(encoding="utf-8"))
+    owner = xw.read_owner_crosswalk(inputs.crosswalk_file)
     scopes = {aoav: state.lists[name].nodes for name, aoav in rules["reference"].items() if name in state.lists}
     chm, applied, problems = xw.chm_entries(sheet, layout, state.nodes, scopes, owner)
     provinces = (rules["reference"]["province"], {u.area_id for u in state.provinces}) if state.provinces else None

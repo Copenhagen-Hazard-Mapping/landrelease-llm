@@ -23,12 +23,21 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from landrelease_llm import limits
 from landrelease_llm.extraction import crosswalk as xw
 from landrelease_llm.extraction.check import read_nodes
 from landrelease_llm.extraction.checks import CheckContext, check_context
 from landrelease_llm.extraction.concepts import ConceptList, Node, concept_lists, load_concepts_file
 from landrelease_llm.extraction.corpus import Record, read_corpus
-from landrelease_llm.extraction.gazetteer import ADM1, ADM2, Gazetteer, Unit, build_gazetteer, read_units
+from landrelease_llm.extraction.gazetteer import (
+    ADM1,
+    ADM2,
+    Gazetteer,
+    Unit,
+    build_gazetteer,
+    read_district_table,
+    read_units,
+)
 from landrelease_llm.extraction.names import NameRules
 from landrelease_llm.extraction.numbers import NumberRules
 from landrelease_llm.extraction.problems import Problem, refuse_if_any
@@ -74,8 +83,11 @@ class Setup:
         return self.rules["attribution"]
 
 
-def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def sha256_file(path: Path, cap: int) -> str:
+    """The file's SHA-256, refused over `cap` bytes before anything is read, then hashed in chunks."""
+    limits.refuse_large(path, cap)
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def rules_sha256(rules: Mapping[str, Any]) -> str:
@@ -87,13 +99,13 @@ def input_hashes(inputs: RunInputs) -> dict[str, Any]:
     """Every input file's SHA-256; the workbooks as file name -> SHA-256, every workbook in the ontology directory."""
     books = sorted(p for p in inputs.ontology_dir.glob(WORKBOOK_GLOB) if not p.name.startswith(LOCK_PREFIX))
     return {
-        "corpus": sha256_file(inputs.corpus_file),
-        "workbooks": {path.name: sha256_file(path) for path in books},
-        "adm1": sha256_file(inputs.adm1_file),
-        "adm2": sha256_file(inputs.adm2_file),
-        "districts": sha256_file(inputs.districts_file),
-        "crosswalk": sha256_file(inputs.crosswalk_file),
-        "concepts": sha256_file(inputs.concepts_file),
+        "corpus": sha256_file(inputs.corpus_file, limits.GEOJSON_MAX_BYTES),
+        "workbooks": {path.name: sha256_file(path, limits.XLSX_MAX_BYTES) for path in books},
+        "adm1": sha256_file(inputs.adm1_file, limits.GEOJSON_MAX_BYTES),
+        "adm2": sha256_file(inputs.adm2_file, limits.GEOJSON_MAX_BYTES),
+        "districts": sha256_file(inputs.districts_file, limits.JSON_MAX_BYTES),
+        "crosswalk": sha256_file(inputs.crosswalk_file, limits.JSON_MAX_BYTES),
+        "concepts": sha256_file(inputs.concepts_file, limits.JSON_MAX_BYTES),
     }
 
 
@@ -110,7 +122,7 @@ def _concepts(
 def _gazetteer(inputs: RunInputs, rules: Mapping[str, Any]) -> tuple[list[Unit], Gazetteer]:
     names = NameRules.from_rules(rules)
     provinces, districts = read_units(inputs.adm1_file, ADM1, rules), read_units(inputs.adm2_file, ADM2, rules)
-    table = json.loads(inputs.districts_file.read_text(encoding="utf-8"))
+    table = read_district_table(inputs.districts_file)
     aliases = rules["province_aliases"][rules["country"]]
     return provinces, build_gazetteer(districts, provinces, aliases, table, names)
 
@@ -127,7 +139,7 @@ def _crosswalk(
     """CHM's crosswalk and the owner's, merged; refused on any problem and on any AOAV value neither covers."""
     layout = concepts["chm_crosswalk"]
     sheet = xw.read_chm_sheet(inputs.ontology_dir / layout["file"], layout)
-    owner = json.loads(inputs.crosswalk_file.read_text(encoding="utf-8"))
+    owner = xw.read_owner_crosswalk(inputs.crosswalk_file)
     scopes = {aoav: lists[name].nodes for name, aoav in rules["reference"].items() if name in lists}
     chm, _, problems = xw.chm_entries(sheet, layout, nodes, scopes, owner)
     province_ids = (rules["reference"]["province"], {unit.area_id for unit in provinces})

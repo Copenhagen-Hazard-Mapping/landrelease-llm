@@ -11,6 +11,7 @@ Streamlit refuses before any lookup.
 
 import subprocess
 import sys
+import textwrap
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -114,3 +115,40 @@ def test_under_the_repository_settings_streamlit_refuses_a_rebinding_host() -> N
     )
     result = _child(code)
     assert result.stdout.strip() == "[False, True, True, True] False"
+
+
+def test_the_guard_reads_command_line_flags_over_the_repository_settings() -> None:
+    """`streamlit run app.py --server.<key>=<value>`, as `scripts/run_ui.sh "$@"` passes them: Streamlit's own command
+    lays the flags over the config file, and the guard refuses what they switch. `bootstrap.run` is replaced, so no
+    server starts and no port is bound; `streamlit.web.cli.main` and `bootstrap.run` are not public API, so this pins
+    Streamlit 1.67's behaviour and may need updating on an upgrade."""
+    code = textwrap.dedent(
+        """
+        from unittest import mock
+        from click.testing import CliRunner
+        import streamlit as st
+        from streamlit.web import bootstrap, cli
+        from landrelease_llm.ui import serving
+
+        seen = []
+        def run(*args):
+            seen.append(str(serving.refusal(st.get_option)).split(" ")[0])
+        flags = ([], ["--server.enableXsrfProtection=false"], ["--server.enableCORS=false"],
+                 ["--server.address=0.0.0.0"], ["--server.allowedHosts=*"], ["--server.enableAgentApi=true"])
+        with mock.patch.object(bootstrap, "run", run):
+            for given in flags:
+                CliRunner().invoke(cli.main, ["run", "src/landrelease_llm/ui/app.py", *given], catch_exceptions=False)
+        print(seen)
+        """
+    )
+    result = _child(code)
+    assert result.stdout.strip() == repr(
+        [
+            "None",
+            "server.enableXsrfProtection",
+            "server.enableCORS",
+            "server.address",
+            "server.allowedHosts",
+            "server.enableAgentApi",
+        ]
+    )

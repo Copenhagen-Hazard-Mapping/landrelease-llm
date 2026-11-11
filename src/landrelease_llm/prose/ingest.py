@@ -24,6 +24,7 @@ from typing import Any, NamedTuple
 import pdfplumber
 import psycopg
 
+from landrelease_llm import limits
 from landrelease_llm.database import read_env_file, require_dev_url
 from landrelease_llm.prose.chunking import StructureError, chunk_document
 from landrelease_llm.prose.markers import load_marker_exceptions, read_source
@@ -114,6 +115,9 @@ def main() -> int:
             prepared.append(_prepare(meta, env, count, limit))
         except StructureError as error:
             logger.error("%s: refused, nothing written: %s", meta["file"], error)
+            return 1
+        except limits.InputTooLarge as error:  # the message names the file and the cap
+            logger.error("refused, nothing written: %s", error)
             return 1
     parser = f"pdfplumber {pdfplumber.__version__}"
     documents = [document_row(item.meta, item.document, item.spans, parser) for item in prepared]

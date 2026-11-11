@@ -27,6 +27,7 @@ import io
 import json
 import logging
 import re
+import string
 import unicodedata
 from collections import Counter
 from collections.abc import Collection, Mapping
@@ -36,12 +37,16 @@ from pathlib import Path
 
 import pdfplumber
 
+from landrelease_llm import limits
 from landrelease_llm.database import ConfigError
 
 logger = logging.getLogger(__name__)
 
 DOCUMENTS_DIR_KEY = "DOCUMENTS_DIR"
-_HYPHEN_END = re.compile(r"([A-Za-z][A-Za-z'’]*)-$")
+#: The characters of the word before a line-end hyphen: it starts with an ASCII letter and goes on with letters and
+#: apostrophes (`'`, U+2019), as `[A-Za-z][A-Za-z'\u2019]*` (M-25).
+_HYPHEN_LETTERS = frozenset(string.ascii_letters)
+_HYPHEN_WORD = _HYPHEN_LETTERS | {"'", "\u2019"}
 _WORD = r"[A-Za-z][A-Za-z'’]*"
 _WORD_START = re.compile(r"^([a-z]+)")
 _CAPITAL_START = re.compile(r"^([A-Z][A-Za-z]*)")
@@ -179,27 +184,48 @@ def _vocabulary(lines: list[_RawLine]) -> set[str]:
 Join = tuple[str, str, str, str]  # before, after, rule, result
 
 
-def _hyphen_join(text: str, next_line: str, vocabulary: set[str], joined_words: set[str]) -> tuple[str, Join] | None:
-    """`text` with its line-end hyphen resolved for `next_line`, and the decision; None when there is none.
+def _hyphen_word(text: str, start: int) -> tuple[int, int] | None:
+    """Where the word before `text`'s line-end hyphen starts and ends, looked for in `text[start:]`, the last line;
+    None when there is none.
+
+    The same as searching `([A-Za-z][A-Za-z'\u2019]*)-$`, `$` matching before a final newline too, but in time
+    linear in the last line: the hyphen must be the last character, so the word is scanned backwards from it (M-25).
+    """
+    hyphen = len(text) - 2 if text.endswith("\n") else len(text) - 1
+    if hyphen < start or text[hyphen] != "-":
+        return None
+    first = hyphen
+    while first > start and text[first - 1] in _HYPHEN_WORD:
+        first -= 1
+    letter = next((i for i in range(first, hyphen) if text[i] in _HYPHEN_LETTERS), None)
+    return None if letter is None else (letter, hyphen)
+
+
+def _hyphen_join(
+    text: str, start: int, next_line: str, vocabulary: set[str], joined_words: set[str]
+) -> tuple[str, Join] | None:
+    """`text` with its line-end hyphen resolved for `next_line`, and the decision; None when there is none. `start`:
+    where `text`'s last line starts, the only line the word before the hyphen is looked for in.
 
     The result ends where `next_line`'s first word starts, so `next_line` is appended unchanged. Only
     a line ending in exactly one hyphen directly after a letter or an apostrophe word is joined: a double
     hyphen (a dash) or a hyphen after a space or a digit never is. A capitalised continuation keeps the
     hyphen (`Iran-` + `PLACE` → `Iran-PLACE`, owner, 2026-09-30).
     """
-    hyphen = _HYPHEN_END.search(text)
-    if not hyphen:
+    found = _hyphen_word(text, start)
+    if found is None:
         return None
-    before, capital, start = hyphen.group(1), _CAPITAL_START.match(next_line), _WORD_START.match(next_line)
+    before = text[found[0] : found[1]]
+    capital, word = _CAPITAL_START.match(next_line), _WORD_START.match(next_line)
     if capital:
         return text, (before, capital.group(1), "capitalised continuation", f"{before}-{capital.group(1)}")
     digits = _DIGIT_START.match(next_line)
     if digits:  # a designation such as VS-50 (owner, 2026-10-06)
         return text, (before, digits.group(1), "digit continuation", f"{before}-{digits.group(1)}")
-    if not start:
+    if not word:
         return None
-    joined, rule = hyphen_decision(before, start.group(1), vocabulary, joined_words)
-    return text[: hyphen.start()] + joined[: len(joined) - len(start.group(1))], (before, start.group(1), rule, joined)
+    joined, rule = hyphen_decision(before, word.group(1), vocabulary, joined_words)
+    return text[: found[0]] + joined[: len(joined) - len(word.group(1))], (before, word.group(1), rule, joined)
 
 
 def _page_starts(first_offsets: Mapping[int, int], pages: int, end: int) -> list[int]:
@@ -218,7 +244,7 @@ def _assemble(
     vocabulary = _vocabulary(lines)
     text, out, first_offsets, decisions = "", [], {}, []
     for line in lines:
-        resolved = _hyphen_join(text, line.text, vocabulary, joined_words) if out else None
+        resolved = _hyphen_join(text, out[-1].start, line.text, vocabulary, joined_words) if out else None
         joined = None
         if resolved is not None:
             joined, (before, after, rule, result) = resolved
@@ -237,6 +263,7 @@ def _assemble(
 def read_pdf(path: Path, joined_words: Collection[str] = ()) -> ExtractedDocument:
     """The PDF at `path` as one normalised text with its lines, page starts, image count and hyphen decisions;
     `joined_words` is the owner's list of words joined without a hyphen."""
+    limits.refuse_large(path, limits.PDF_MAX_BYTES)
     data = path.read_bytes()
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         lines, images = _raw_lines(pdf, path.name)

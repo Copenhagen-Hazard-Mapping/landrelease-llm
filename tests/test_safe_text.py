@@ -247,3 +247,8 @@ def test_ingest_logs_a_reader_issue_escaped(
     with pytest.raises(_Stop):
         ingest._prepare({"file": "synthetic.pdf", "chunking": {}, "masking": False}, {}, len, 10)
     assert [record.getMessage() for record in caplog.records] == [f"synthetic.pdf: issue {ESCAPED}"]
+
+
+def test_a_lone_carriage_return_is_escaped_so_it_cannot_overwrite_a_printed_line() -> None:
+    assert safe_text.terminal_safe("total 3\rtotal 9") == "total 3\\rtotal 9"
+    assert safe_text.terminal_safe("one\r\ntwo") == "one\\r\ntwo"

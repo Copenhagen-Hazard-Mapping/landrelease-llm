@@ -30,6 +30,7 @@ from typing import Any
 
 import numpy as np
 
+from landrelease_llm import limits
 from landrelease_llm.extraction.geometry import contains, interior_points, rings_of
 from landrelease_llm.extraction.names import NameRules, normalise_name
 from landrelease_llm.extraction.problems import Problem, refuse_if_any
@@ -65,10 +66,17 @@ class Resolution:
     candidates: int | None = None
 
 
+def read_district_table(path: Path) -> dict[str, Any]:
+    """The owner's district table (`GAZETTEER_DISTRICTS_FILE`), JSON."""
+    limits.refuse_large(path, limits.JSON_MAX_BYTES)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def read_units(path: Path, level: str, rules: Mapping[str, Any]) -> list[Unit]:
     """The units of one boundary file; a feature without its ID or name is refused, naming its position."""
     names = rules["gazetteer"]
     id_property = names["adm1_id_property"] if level == ADM1 else names["adm2_id_property"]
+    limits.refuse_large(path, limits.GEOJSON_MAX_BYTES)
     features = json.loads(path.read_text(encoding="utf-8"))["features"]
     units = []
     for position, feature in enumerate(features):

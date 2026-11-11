@@ -275,7 +275,8 @@ def _is_reasoning(content: object) -> bool:
 
 def _refuse_reasoning(content: object, model: str, provider: str) -> None:
     if _is_reasoning(content):
-        raise ChatError(f"{provider}: model '{model}' sent reasoning (a thinking chunk) instead of answer text")
+        shown = terminal_safe(str(model))  # the name the reply gave: the provider's text (M-24)
+        raise ChatError(f"{provider}: model '{shown}' sent reasoning (a thinking chunk) instead of answer text")
 
 
 def _event_content(event: Mapping[str, Any]) -> object:

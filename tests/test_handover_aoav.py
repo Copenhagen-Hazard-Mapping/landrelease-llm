@@ -25,6 +25,7 @@ from handover_fixture import (
     write_rows,
 )
 
+from landrelease_llm import limits
 from landrelease_llm.extraction.problems import RunRefused
 from landrelease_llm.handover import aoav, geojson
 
@@ -109,7 +110,7 @@ def test_a_corpus_one_byte_different_is_refused_naming_both_hashes(tmp_path: Pat
     with pytest.raises(RunRefused, match="corpus_hash") as caught:
         aoav.export(_inputs(files))
     assert recorded in str(caught.value)
-    assert aoav.sha256_file(files["corpus"]) in str(caught.value)
+    assert aoav.sha256_file(files["corpus"], limits.GEOJSON_MAX_BYTES) in str(caught.value)
     assert list(files["layers"].iterdir()) == []
 
 
@@ -300,7 +301,7 @@ def test_points_are_grouped_by_exact_coordinates(tmp_path: Path) -> None:
     corpus = json.loads(files["corpus"].read_text())
     corpus["features"][0] = feature
     files["corpus"].write_text(json.dumps(corpus), encoding="utf-8")
-    write_manifest(files["run_dir"], aoav.sha256_file(files["corpus"]))
+    write_manifest(files["run_dir"], aoav.sha256_file(files["corpus"], limits.GEOJSON_MAX_BYTES))
     aoav.export(_inputs(files))
     assert set(_by_point(_layer(files, "aoav_mine"))) == {near, P1, P2}
 

@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from landrelease_llm import limits
 from landrelease_llm.extraction.problems import Problem, refuse_if_any
 from landrelease_llm.ontology.importer import Ontology
 from landrelease_llm.ontology.workbook import Workbook
@@ -62,6 +63,7 @@ class TreeDiff:
 
 def load_concepts_file(path: Path) -> dict[str, Any]:
     """The owner's concepts file, JSON."""
+    limits.refuse_large(path, limits.JSON_MAX_BYTES)
     return json.loads(path.read_text(encoding="utf-8"))
 
 

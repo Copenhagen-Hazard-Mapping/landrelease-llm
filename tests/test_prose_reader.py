@@ -8,6 +8,9 @@ Synthetic PDFs only, built in `pdf_fixture`; no source content. No database.
 
 import hashlib
 import logging
+import random
+import re
+import time
 from pathlib import Path
 
 import pytest
@@ -16,6 +19,9 @@ from pdf_fixture import make_pdf
 from landrelease_llm.database import ConfigError
 from landrelease_llm.prose.reader import (
     HyphenDecision,
+    _assemble,
+    _hyphen_word,
+    _RawLine,
     documents_dir,
     hyphen_decision,
     load_joined_words,
@@ -263,3 +269,38 @@ def test_a_letter_hyphen_line_end_before_a_digit_joins_keeping_the_hyphen(tmp_pa
         HyphenDecision(1, "VS", "50", "digit continuation", "VS-50"),
         HyphenDecision(1, "POMZ", "2", "digit continuation", "POMZ-2"),
     )
+
+
+# M-25: the line-end hyphen found without a scan of the whole text
+
+#: The search `_hyphen_join` used before M-25, kept to compare against.
+OLD_HYPHEN_END = re.compile("([A-Za-z][A-Za-z'’]*)-$")
+
+
+def test_a_long_letter_line_followed_by_short_lines_assembles_in_under_a_second() -> None:
+    """M-25: the old search rescanned the whole text from every letter of a long run, once per line."""
+    lines = [_RawLine("a" * 20_000, 1, False, 10.0), *[_RawLine("short line", 1, False, 10.0)] * 1_000]
+    started = time.perf_counter()
+    text = _assemble(lines, 1, set())[0]
+    assert time.perf_counter() - started < 1.0
+    assert text.count("\n") == 1_000
+
+
+def test_the_hyphen_word_is_found_exactly_as_the_old_search_found_it() -> None:
+    """Differential: random strings of up to 30 characters over letters, both apostrophes, hyphen, space and newline;
+    the same word and hyphen, or none, including `$` before a final newline."""
+    alphabet = "aBz'’- \n"
+    generator = random.Random(20261111)
+    endings = 0
+    for _ in range(50_000):
+        text = "".join(generator.choice(alphabet) for _ in range(generator.randint(0, 30)))
+        old = OLD_HYPHEN_END.search(text)
+        assert _hyphen_word(text, 0) == (None if old is None else old.span(1)), repr(text)
+        endings += bool(old) and text.endswith("\n")
+    assert endings  # the final-newline case was met
+
+
+def test_the_hyphen_word_is_looked_for_on_the_last_line_only() -> None:
+    assert _hyphen_word("mine-\nclearance", 6) is None
+    assert _hyphen_word("first line\nmine-", 11) == (11, 15)
+    assert _hyphen_word("first line\nab'cd-", 11) == (11, 16)

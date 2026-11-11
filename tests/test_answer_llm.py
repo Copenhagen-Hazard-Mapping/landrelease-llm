@@ -516,6 +516,15 @@ def test_a_streamed_thinking_chunk_is_refused_naming_the_model_and_the_reasoning
     assert "The user wants" not in str(excinfo.value)
 
 
+def test_a_model_name_from_the_reply_reaches_the_refusal_escaped(tmp_path: Path) -> None:
+    """M-24 follow-up: the name is the provider's text; the message is printed (`ask --answer`) and logged."""
+    thinking = {"model": "m\x1b[2J\r", "choices": [{"index": 0, "delta": {"content": THINKING}}]}
+    stream = _model(_settings(tmp_path), Recorder(_stream_reply(_sse(thinking)))).stream(MESSAGES)
+    with pytest.raises(ChatError) as excinfo:
+        list(stream)
+    assert "model 'm\\x1b[2J\\r' sent reasoning" in str(excinfo.value)
+
+
 def test_a_thinking_chunk_in_a_whole_reply_is_refused_the_same_way(tmp_path: Path) -> None:
     payload = _completion() | {"model": "mistral-large-4-0"}
     payload["choices"][0]["message"]["content"] = THINKING

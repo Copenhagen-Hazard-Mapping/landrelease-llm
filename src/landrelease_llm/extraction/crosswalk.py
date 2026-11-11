@@ -29,6 +29,7 @@ comparison with CHM's marked rows is reported, never refused. Nothing scores her
 
 import hashlib
 import io
+import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -37,6 +38,7 @@ from typing import Any
 
 import openpyxl
 
+from landrelease_llm import limits
 from landrelease_llm.extraction.concepts import Node, by_stable_id
 from landrelease_llm.extraction.corpus import Record
 from landrelease_llm.extraction.problems import Problem
@@ -135,8 +137,15 @@ def _chm_row(cells: Sequence[object], attribute: str, values: int, levels: Seque
     return ChmRow(attribute, collapse(_cell(cells, values)), labels, path, is_marked)
 
 
+def read_owner_crosswalk(path: Path) -> dict[str, Any]:
+    """The owner's crosswalk (`EXTRACT_CROSSWALK_FILE`), JSON."""
+    limits.refuse_large(path, limits.JSON_MAX_BYTES)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def read_chm_sheet(path: Path, layout: Mapping[str, Any]) -> ChmSheet:
     """CHM's crosswalk rows with a value, each with the attribute above it; the layout from the concepts file."""
+    limits.refuse_large_workbook(path)
     data = path.read_bytes()
     book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:

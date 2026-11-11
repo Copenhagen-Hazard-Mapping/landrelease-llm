@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from pdf_fixture import make_pdf
 
+from landrelease_llm import limits
 from landrelease_llm.prose import ingest
 
 RULE = {
@@ -80,6 +81,26 @@ def _setup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, broken: str) -> None
     monkeypatch.setattr(ingest, "load_marker_exceptions", dict)
     monkeypatch.setattr(ingest.psycopg, "connect", _never)
     monkeypatch.setattr(ingest, "write_hyphen_report", _never)
+
+
+def test_a_pdf_over_its_cap_stops_ingestion_with_one_line_naming_the_file_and_the_cap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture
+) -> None:
+    """Owner, Phase 5 review: no traceback, a non-zero exit, nothing written."""
+    _setup(monkeypatch, tmp_path, broken="none of the lines")
+    cap = (tmp_path / "good.pdf").stat().st_size - 1
+    monkeypatch.setattr(limits, "PDF_MAX_BYTES", cap)
+
+    with caplog.at_level("ERROR", logger="landrelease_llm.prose.ingest"):
+        status = ingest.main()
+
+    assert status == 1
+    size = (tmp_path / "good.pdf").stat().st_size
+    assert [record.getMessage() for record in caplog.records if record.levelname == "ERROR"] == [
+        f"refused, nothing written: good.pdf: {size} bytes, over the cap of {cap} bytes"
+    ]
+    assert all(record.exc_info is None for record in caplog.records)
+    assert "Traceback" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

@@ -28,6 +28,7 @@ from typing import Any
 
 import psycopg
 
+from landrelease_llm import limits
 from landrelease_llm.database import ENV_FILE, ConfigError, read_env_file, require_dev_url
 from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.retrieve import retrieve
@@ -74,6 +75,7 @@ def questions_file(env: Mapping[str, str]) -> Path:
 
 def load_questions(path: Path) -> list[Question]:
     """The questions, one JSON object per line; blank lines skipped; a bad line refused by its number."""
+    limits.refuse_large(path, limits.JSONL_MAX_BYTES)
     questions = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if line.strip():

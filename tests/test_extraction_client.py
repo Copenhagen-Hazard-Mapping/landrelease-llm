@@ -223,6 +223,15 @@ def test_identify_refuses_a_digest_with_another_prefix() -> None:
     assert len(recorder.requests) == 1
 
 
+def test_a_digest_from_the_tags_reaches_the_refusal_escaped() -> None:
+    """M-24 follow-up: the digest is Ollama's text, shown in the refusal."""
+    recorder = Recorder(*_identity_handlers(digest="\x1b]52;c;x\x07" + "a" * 52))
+    with pytest.raises(ModelNotPinned) as excinfo:
+        _model(recorder).identify()
+    assert "has digest \\x1b]52;c;x\\x07a" in str(excinfo.value)
+    assert "\x1b" not in str(excinfo.value)
+
+
 def test_identify_refuses_a_model_missing_from_the_tags() -> None:
     recorder = Recorder(_json({"models": [{"name": "other:7b", "digest": DIGEST}]}))
     with pytest.raises(ModelNotPinned, match="gemma4-26b:q4km.*not in /api/tags"):

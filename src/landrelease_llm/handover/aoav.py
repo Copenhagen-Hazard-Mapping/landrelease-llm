@@ -23,6 +23,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from landrelease_llm import limits
 from landrelease_llm.extraction.corpus import id_problems
 from landrelease_llm.extraction.problems import Problem, refuse_if_any
 from landrelease_llm.extraction.setup import sha256_file
@@ -82,6 +83,7 @@ class Located:
 
 def read_classes(path: Path) -> dict[str, ClassRule]:
     """The five class rules from the owner's classes file, in precedence order; refused unless exactly the five."""
+    limits.refuse_large(path, limits.JSON_MAX_BYTES)
     content = json.loads(path.read_text(encoding="utf-8"))
     table = content.get("classes") if isinstance(content, dict) else None
     if not isinstance(table, dict):
@@ -139,6 +141,7 @@ def _identifier(value: object) -> str | None:
 
 def _read_corpus(path: Path) -> tuple[dict[str, Located], list[Problem]]:
     """Each record's point, date and precision by ID, and what makes the corpus unusable, as counts."""
+    limits.refuse_large(path, limits.GEOJSON_MAX_BYTES)
     features = json.loads(path.read_text(encoding="utf-8"))["features"]
     properties = [feature.get("properties") or {} for feature in features]
     ids = [_identifier(p.get(ID_FIELD)) for p in properties]
@@ -277,7 +280,7 @@ def _gated(inputs: ExportInputs) -> Gated:
     """Read every input and pass the gates; refused with every problem listed."""
     rules = read_classes(inputs.classes_file)
     manifest = json.loads((inputs.run_dir / MANIFEST).read_text(encoding="utf-8"))
-    corpus_sha256 = sha256_file(inputs.corpus)
+    corpus_sha256 = sha256_file(inputs.corpus, limits.GEOJSON_MAX_BYTES)
     located, problems = _read_corpus(inputs.corpus)
     rows = _read_rows(inputs.run_dir / EXTRACTION)
     problems += _run_problems(manifest, corpus_sha256) + _join_problems(rows, located, manifest.get("run_id"))

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import openpyxl
 
+from landrelease_llm import limits
 from landrelease_llm.database import ConfigError
 
 ONTOLOGY_DIR_KEY = "ONTOLOGY_DIR"
@@ -48,6 +49,7 @@ def _rows(sheet: object) -> list[dict[str, object]]:
 
 def read_workbook(path: Path) -> Workbook:
     """Every sheet of the workbook at `path`, with the file's name and SHA-256."""
+    limits.refuse_large_workbook(path)
     data = path.read_bytes()
     book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
