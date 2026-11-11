@@ -23,6 +23,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from landrelease_llm.extraction.scoring import Item
+from landrelease_llm.safe_text import csv_safe
 
 COLUMNS = (
     "event_id",
@@ -85,7 +86,7 @@ def write_disagreements(
     hashes = ";".join(f"{name}={sha}" for name, sha in workbooks.items())
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=COLUMNS)
-        writer.writeheader()
+        writer.writerow({name: csv_safe(name) for name in COLUMNS})
         for item in drawn:
             row = {
                 "event_id": item.event_id,
@@ -97,4 +98,5 @@ def write_disagreements(
                 "reference_mapped": item.reference or "",
                 "mark": "",
             }
-            writer.writerow({**row, "source": source, "ontology_sha256": hashes})
+            row |= {"source": source, "ontology_sha256": hashes}
+            writer.writerow({name: csv_safe(value) for name, value in row.items()})

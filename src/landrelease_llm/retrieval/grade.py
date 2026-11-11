@@ -32,6 +32,7 @@ from landrelease_llm.database import ENV_FILE, ConfigError, read_env_file, requi
 from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.retrieve import retrieve
 from landrelease_llm.retrieval.search import Hit
+from landrelease_llm.safe_text import terminal_safe
 
 logger = logging.getLogger("landrelease_llm.retrieval.grade")
 
@@ -219,7 +220,7 @@ def _ask(prompt: str) -> str:
 
 
 def _show(text: str) -> None:
-    sys.stdout.write(text + "\n")
+    sys.stdout.write(terminal_safe(text) + "\n")
     sys.stdout.flush()
 
 

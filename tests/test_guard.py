@@ -7,6 +7,7 @@ No database: nothing here opens a connection.
 """
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -311,3 +312,57 @@ def test_env_file_errors_name_the_file_not_its_directory(tmp_path: Path) -> None
         database.read_env_file(env_file)
     assert str(excinfo.value).startswith(".env holds DATABASE_URL")
     assert str(tmp_path) not in str(excinfo.value)
+
+
+# M-26: no part of a password in the `.env` check's or the URL guards' messages
+
+
+def test_a_password_holding_an_upper_case_run_and_equals_sign_is_refused_naming_no_part_of_it(tmp_path: Path) -> None:
+    """`QZ9=` inside a password looks like a merged key; a name not documented in `.env.example` is not shown."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("DEV_DATABASE_URL=postgresql://u:fakeQZ9=pw@127.0.0.1:5433/landrelease_llm_dev\n")
+
+    with pytest.raises(ConfigError) as excinfo:
+        database.read_env_file(env_file)
+
+    message = str(excinfo.value)
+    assert "DEV_DATABASE_URL" in message
+    for part in ("fakeQZ9=pw", "QZ9", "fake", "=pw"):
+        assert part not in message
+
+
+def test_a_merged_line_still_names_both_keys_when_the_password_also_holds_such_a_run(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "DEV_DATABASE_URL=postgresql://u:fakeQZ9=pw@127.0.0.1:5433/landrelease_llm_devPROSE_REPORT_DIR=/out/prose\n"
+    )
+
+    with pytest.raises(ConfigError) as excinfo:
+        database.read_env_file(env_file)
+
+    message = str(excinfo.value)
+    assert "DEV_DATABASE_URL" in message and "PROSE_REPORT_DIR" in message
+    assert "QZ9" not in message and "fake" not in message and "/out/prose" not in message
+
+
+@pytest.mark.parametrize(
+    ("check", "named"),
+    [
+        (lambda env: database.require_test_url(env, "TEST_DATABASE_URL"), "test URL cannot be parsed"),
+        (lambda env: database.guard_local_url(env["TEST_DATABASE_URL"]), "local URL cannot be parsed"),
+    ],
+)
+def test_a_url_with_a_malformed_percent_escape_is_refused_naming_no_part_of_the_password(
+    tmp_path: Path, check: Callable[[dict[str, str]], object], named: str
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("TEST_DATABASE_URL=postgresql://u:fa%zzKEpw@127.0.0.1:5433/landrelease_llm_test\n")
+
+    with pytest.raises(GuardError) as excinfo:
+        check(database.read_env_file(env_file))
+
+    message = str(excinfo.value)
+    assert message == named
+    assert excinfo.value.__cause__ is None and excinfo.value.__suppress_context__
+    for part in ("fa%zzKEpw", "%zz", "KEpw", "fa"):
+        assert part not in message

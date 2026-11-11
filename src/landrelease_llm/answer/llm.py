@@ -41,6 +41,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from landrelease_llm.database import ENV_FILE, LOOPBACK_HOSTS, ConfigError, read_env_file
+from landrelease_llm.safe_text import terminal_safe
 
 logger = logging.getLogger("landrelease_llm.answer.llm")
 
@@ -401,7 +402,12 @@ class OpenAICompatibleChatModel:
         except json.JSONDecodeError as exc:
             raise ChatError(f"{self.settings.provider.name}: the reply is not JSON") from exc
         reply = _completion_reply(payload, self.settings.provider.name)
-        logger.debug("chat reply: %s, %s + %s tokens", reply.model, reply.prompt_tokens, reply.completion_tokens)
+        logger.debug(
+            "chat reply: %s, %s + %s tokens",
+            terminal_safe(str(reply.model)),
+            reply.prompt_tokens,
+            reply.completion_tokens,
+        )
         return reply
 
     def stream(self, messages: Sequence[Message]) -> ReplyStream:

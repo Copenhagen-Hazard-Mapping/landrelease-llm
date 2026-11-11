@@ -48,6 +48,7 @@ from landrelease_llm.database import ConfigError, read_env_file, require_dev_url
 from landrelease_llm.extraction.client import OllamaSettings
 from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.grade import pages_label
+from landrelease_llm.safe_text import terminal_safe
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,7 @@ class Chosen:
 def _source_line(source: Source) -> str:
     view = source.view
     headings = " > ".join(view.heading_path) or NO_HEADING
-    return f"[{source.n}] {view.title} | {headings} | {pages_label(view)} | {excerpt(source)}"
+    return terminal_safe(f"[{source.n}] {view.title} | {headings} | {pages_label(view)} | {excerpt(source)}")
 
 
 def report(answered: Answered, answer_id: int) -> list[str]:
@@ -96,7 +97,7 @@ def run(
     stream = model.stream(prepared.messages)
     try:
         for piece in stream:
-            write(piece)
+            write(terminal_safe(piece))
     except ChatError as error:
         failed_id = record_failure(conn, context, prepared, error, _milliseconds(started, clock()))
         for text in ("\n\n", f"failed: {type(error).__name__} — {error}\n", f"recorded as failed call {failed_id}\n"):

@@ -150,8 +150,9 @@ def test_the_production_database_is_read_by_name_only_and_never_echoed() -> None
 
 def test_an_unparseable_test_url_is_refused_without_its_text() -> None:
     env = {"TEST_DATABASE_URL": "postgresql://u:fake%zzpw@127.0.0.1:5433/x_test", "TEST_ADMIN_DATABASE_URL": ADMIN_URL}
-    with pytest.raises(IsolationError, match="TEST_DATABASE_URL cannot be parsed") as excinfo:
+    with pytest.raises(IsolationError) as excinfo:
         select_test_database_values(env, None)
+    assert str(excinfo.value) == "db tests refused: TEST_DATABASE_URL: test URL cannot be parsed"
     assert "fake" not in str(excinfo.value)
 
 

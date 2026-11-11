@@ -39,6 +39,7 @@ from landrelease_llm.prose.store import (
     load_ingest_settings,
     store_document,
 )
+from landrelease_llm.safe_text import terminal_safe
 
 logger = logging.getLogger("landrelease_llm.prose.ingest")
 # The download libraries log every HTTP request at INFO; only our own count lines are wanted.
@@ -70,7 +71,7 @@ def _prepare(meta: Mapping[str, Any], env: Mapping[str, str], count: Callable[[s
         load_marker_exceptions().get(meta["file"], []),
     )
     for issue in issues:
-        logger.warning("%s: %s", meta["file"], issue)
+        logger.warning("%s: %s", meta["file"], terminal_safe(issue))
     spans = mask(document.text, load_names(names_file(env)))[1] if meta["masking"] else []
     chunks = chunk_document(document, meta["chunking"], count, limit, spans)
     return _Prepared(meta, document, spans, chunk_rows(document, chunks, spans, meta["lang"], count))

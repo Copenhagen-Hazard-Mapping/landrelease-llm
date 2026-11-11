@@ -30,6 +30,7 @@ from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.grade import ChunkView, chunk_views, pages_label
 from landrelease_llm.retrieval.retrieve import retrieve
 from landrelease_llm.retrieval.search import Hit
+from landrelease_llm.safe_text import terminal_safe
 
 SNIPPET = 200  # characters of the chunk shown
 
@@ -38,7 +39,9 @@ def format_row(rank: int, hit: Hit, view: ChunkView) -> str:
     """One ranked chunk on one line."""
     pages = pages_label(view)
     snippet = " ".join(view.content.split())[:SNIPPET]
-    return f"{rank}. {hit.score:.4f} | {view.title} | {' > '.join(view.heading_path)} | {pages} | {snippet}"
+    return terminal_safe(
+        f"{rank}. {hit.score:.4f} | {view.title} | {' > '.join(view.heading_path)} | {pages} | {snippet}"
+    )
 
 
 def ask(

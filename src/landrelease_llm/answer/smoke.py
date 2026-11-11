@@ -19,6 +19,7 @@ from collections.abc import Callable, Sequence
 
 from landrelease_llm.answer.llm import ChatError, ChatModel, ChatSettings, Message, OpenAICompatibleChatModel, Reply
 from landrelease_llm.database import ConfigError
+from landrelease_llm.safe_text import terminal_safe
 
 SMOKE_MESSAGES = (
     Message("system", "You are a connection test. Answer in one short sentence."),
@@ -34,7 +35,7 @@ def _or_missing(value: object) -> str:
 def report(reply: Reply) -> list[str]:
     """What the API returned, one line each."""
     return [
-        f"model: {reply.model or MISSING}",
+        f"model: {terminal_safe(reply.model or MISSING)}",
         f"characters received: {len(reply.text)}",
         f"finish reason: {_or_missing(reply.finish_reason)}",
         f"tokens: prompt {_or_missing(reply.prompt_tokens)}, completion {_or_missing(reply.completion_tokens)}",
@@ -72,7 +73,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ChatError as error:
         sys.stderr.write(f"failed: {error}\n")
         if error.provider_message:
-            sys.stderr.write(f"provider's message: {error.provider_message}\n")
+            sys.stderr.write(f"provider's message: {terminal_safe(error.provider_message)}\n")
         return 1
     finally:
         model.close()

@@ -140,8 +140,6 @@ def _guarded_test_url(env: Mapping[str, str], key: str) -> str:
         return require_test_url(env, key)
     except (ConfigError, GuardError) as error:
         raise IsolationError(f"db tests refused: {key}: {error}") from None
-    except psycopg.ProgrammingError:
-        raise IsolationError(f"db tests refused: {key} cannot be parsed") from None
 
 
 def select_test_database_values(env: Mapping[str, str], production: str | None) -> dict[str, str]:

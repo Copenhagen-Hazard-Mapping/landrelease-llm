@@ -10,10 +10,11 @@ local guard admits, besides those, exactly the persistent development database
 development database. The production URL comes only from the process environment, set by the
 owner for the production steps.
 
-This module opens no connection and never writes to the process environment. Error messages name
-the offending value but never the password. The test and local guards also refuse when the process environment sets
-a libpq variable that would reach another server (`PGHOST`, `PGHOSTADDR`, `PGSERVICE`, `PGSERVICEFILE`, M-07):
-libpq fills what the URL leaves out from it, so the URL alone would not say where a connection goes.
+This module opens no connection and never writes to the process environment. Error messages name the offending host,
+port or database but no part of the password: a URL libpq cannot parse is refused without libpq's text, which quotes
+what it could not read (M-26). The test and local guards also refuse when the process environment sets a libpq
+variable that would reach another server (`PGHOST`, `PGHOSTADDR`, `PGSERVICE`, `PGSERVICEFILE`, M-07): libpq fills
+what the URL leaves out from it, so the URL alone would not say where a connection goes.
 """
 
 import ipaddress
@@ -23,6 +24,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from dotenv import dotenv_values
+from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict
 
 TEST_URL_KEY = "TEST_DATABASE_URL"
@@ -34,6 +36,7 @@ DEV_TARGET = "dev"
 DEV_DATABASE_NAME = "landrelease_llm_dev"
 UI_URL_KEY = "UI_DATABASE_URL"
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+ENV_EXAMPLE = ENV_FILE.with_name(".env.example")
 
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 TEST_PORT = "5433"
@@ -96,6 +99,14 @@ def _check_database(params: Mapping[str, str]) -> None:
         raise GuardError(f"test URL database '{name}' does not end in '{TEST_DATABASE_SUFFIX}'")
 
 
+def _parsed(url: str, which: str) -> dict[str, str]:
+    """`url` as libpq reads it; refused without libpq's text, which quotes the part it cannot read (M-26)."""
+    try:
+        return conninfo_to_dict(url)
+    except ProgrammingError:
+        raise GuardError(f"{which} cannot be parsed") from None
+
+
 def guard_test_url(url: str) -> None:
     """Refuse a URL that is not the local test container: loopback host, port 5433, `*_test`.
 
@@ -104,7 +115,7 @@ def guard_test_url(url: str) -> None:
     filled from `PGHOST`, `PGPORT` or `PGDATABASE`.
     """
     _check_environment()
-    params = conninfo_to_dict(url)
+    params = _parsed(url, "test URL")
     _check_host(params)
     _check_port(params)
     _check_database(params)
@@ -127,7 +138,7 @@ def guard_local_url(url: str) -> None:
     ends in `_test`. Never used by the test setup, which keeps `guard_test_url`.
     """
     _check_environment()
-    params = conninfo_to_dict(url)
+    params = _parsed(url, "local URL")
     _check_host(params)
     _check_port(params)
     _check_local_database(params)
@@ -144,7 +155,24 @@ def guard_connection(host: str | None, port: int | str | None, dbname: str | Non
     _check_database(params)
 
 
-_KEY_INSIDE = re.compile(r"([A-Z][A-Z0-9_]*)=")
+_KEY_INSIDE = re.compile(r"[A-Z][A-Z0-9_]*=")
+_EXAMPLE_KEY = re.compile(r"^([A-Z][A-Z0-9_]*)=", re.MULTILINE)
+
+
+def documented_keys(example: Path = ENV_EXAMPLE) -> frozenset[str]:
+    """The keys `.env.example` sets; none when it is absent."""
+    if not example.is_file():
+        return frozenset()
+    return frozenset(_EXAMPLE_KEY.findall(example.read_text(encoding="utf-8")))
+
+
+def _merged_key(value: str, documented: frozenset[str]) -> str | None:
+    """Why `value` looks like it holds another key, naming the key only when `.env.example` documents it, so no part
+    of a password is named (M-26); None when it holds none."""
+    named = sorted(key for key in documented if f"{key}=" in value)
+    if named:
+        return f"another key, {named[0]}"
+    return "what looks like another key (not named)" if _KEY_INSIDE.search(value) else None
 
 
 def read_env_file(path: Path | None = None) -> dict[str, str]:
@@ -152,20 +180,19 @@ def read_env_file(path: Path | None = None) -> dict[str, str]:
     file gives an empty mapping.
 
     Refuses a file holding `DATABASE_URL`: the production URL belongs in the owner's shell only. Refuses a value that
-    holds another key (`NAME=`), naming both keys and no value: a line appended without a line break before it
-    (owner, 2026-10-06). Lower-case URL parameters (`?sslmode=require`) are not keys.
+    holds another key (`NAME=`): a line appended without a line break before it (owner, 2026-10-06). The message
+    names the value's key, and the other key only when `.env.example` documents it, so an upper-case run with `=` in
+    a password is not shown (M-26). Lower-case URL parameters (`?sslmode=require`) are not keys.
     """
     path = ENV_FILE if path is None else path
     values = dotenv_values(path)
     if PRODUCTION_URL_KEY in values:
         raise ConfigError(f"{path.name} holds {PRODUCTION_URL_KEY}; remove it — it is set only in the owner's shell")
+    documented = documented_keys()
     for key, value in values.items():
-        merged = _KEY_INSIDE.search(value or "")
+        merged = _merged_key(value or "", documented)
         if merged:
-            raise ConfigError(
-                f"{path.name}: the value of {key} holds another key, {merged.group(1)}; "
-                "a line break is missing before it"
-            )
+            raise ConfigError(f"{path.name}: the value of {key} holds {merged}; a line break is missing before it")
     return {key: value for key, value in values.items() if value is not None}
 
 
