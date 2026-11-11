@@ -6,12 +6,12 @@
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.prose.ingest)
 
 Reads `DOCUMENTS_DIR`, `MASK_NAMES_FILE`, `PROSE_REPORT_DIR` and `DEV_DATABASE_URL` from `.env` (the URL passes the
-local guard). For each document in `rules/documents.json`: read (`read_source`: the owner's joined-words list, and note
-markers where the rule has notes), chunk under the token limit counted with the BGE-M3 tokenizer at its pinned revision
-(from the local cache: `HF_HUB_OFFLINE=1`, F3), on the masked text where the rules say so; store — one transaction per
-document. Shows counts only: chunks per document, token counts, what changed. No text, no name; the download libraries'
-HTTP lines are silenced. Every hyphen decision of every document goes into one report per ingestion in
-`PROSE_REPORT_DIR` (A6).
+local guard). For each document in `documents.json` (private: `PRIVATE_RULES_DIR`): read (`read_source`: the owner's
+joined-words list, and note markers where the rule has notes), chunk under the token limit counted with the BGE-M3
+tokenizer at its pinned revision (from the local cache: `HF_HUB_OFFLINE=1`, F3), on the masked text where the rules say
+so; store — one transaction per document. Shows counts only: chunks per document, token counts, what changed. No text,
+no name; the download libraries' HTTP lines are silenced. Every hyphen decision of every document goes into one report
+per ingestion in `PROSE_REPORT_DIR` (A6).
 """
 
 import logging

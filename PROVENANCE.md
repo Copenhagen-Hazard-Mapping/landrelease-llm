@@ -36,7 +36,8 @@ it decides, and the source.
 
 ### Note-marker exceptions
 
-- **File:** `src/landrelease_llm/prose/rules/marker_exceptions.json`.
+- **File:** `marker_exceptions.json` in the private rules folder (`PRIVATE_RULES_DIR`; moved out of the repository in
+  Phase 6b, M-12).
 - **Decides:** note markers the reader's rule cannot find, matched by a short text around the place, never by position.
 - **Source:** the owner's review of the REMOVED report, 2026-10-06: notes 8 and 77, each checked against the
   note's text.

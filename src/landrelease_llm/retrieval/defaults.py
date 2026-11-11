@@ -3,8 +3,8 @@
 
 """The committed retrieval defaults, `rules/retrieval.json` (owner, Q1, Q2 and Q4, 2026-10-05).
 
-Fixed and documented: no code in P4 changes them from evaluation results; every run records the values it
-used. The embedding model's name and revision stay with the prose rules (`prose/rules/documents.json`).
+Fixed and documented: no code in P4 changes them from evaluation results; every run records the values it used. The
+embedding model's name and revision stay with the prose rules (`documents.json`, private: `PRIVATE_RULES_DIR`).
 """
 
 import json

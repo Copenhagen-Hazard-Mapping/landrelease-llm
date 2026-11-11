@@ -1,0 +1,42 @@
+{
+  "tokenizer": "<tokenizer>",
+  "tokenizer_revision": "<tokenizer_revision>",
+  "limit": 0,
+  "embedding": {
+    "model": "<model>",
+    "revision": "<revision>",
+    "model_id": 0
+  },
+  "documents": [
+    {
+      "file": "<file>",
+      "title": "<title>",
+      "doc_type": "<doc_type>",
+      "lang": "<lang>",
+      "country": "<country>",
+      "published": "<published>",
+      "sensitivity": "<sensitivity>",
+      "source_org": "<source_org>",
+      "data_terms": "<data_terms>",
+      "masking": false,
+      "chunking": {
+        "kind": "<kind>",
+        "front_matter": "<front_matter>",
+        "chapter_size": 0.0,
+        "chapters": 0,
+        "items_under": 0,
+        "items": 0,
+        "section_pattern": "<section_pattern>",
+        "entry_marker": "<entry_marker>",
+        "field_labels": [
+          "<field_labels>"
+        ],
+        "context_field": "<context_field>",
+        "notes": {
+          "first_pattern": "<first_pattern>",
+          "expected": 0
+        }
+      }
+    }
+  ]
+}

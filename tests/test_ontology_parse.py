@@ -33,7 +33,7 @@ EVENT_RULE = {
     "kind": "event",
     "levels": 4,
     "grouping": ["byClass"],
-    "description_column": "Short description",
+    "description_column": "Note text",
 }
 LANDMINE_RULE = {
     "scheme": "t-mine",
@@ -41,20 +41,20 @@ LANDMINE_RULE = {
     "levels": 3,
     "leaf_kind": "item_model",
     "class_kind": "entity",
-    "facet_columns": ["Target class", "Form factor"],
-    "attrs_columns": {"Source category": "source_category"},
-    "source_url_column": "Source URL",
-    "confidence_column": "Confidence",
+    "facet_columns": ["Aim group", "Shape group"],
+    "attrs_columns": {"Origin group": "origin_group"},
+    "source_url_column": "Reference link",
+    "confidence_column": "Certainty",
 }
 SYNONYM_RULE = {
     "match_kind": "item_model",
-    "canonical": "canonical_mine",
-    "label": "synonym_or_abbreviation",
-    "type": "synonym_type",
-    "source_url": "source_url",
-    "confidence": "confidence",
+    "canonical": "main_device",
+    "label": "alt_name",
+    "type": "alt_kind",
+    "source_url": "ref_link",
+    "confidence": "certainty",
     "path_columns": {"Level 2": 1},
-    "facet_columns": {"target_class": "Target class"},
+    "facet_columns": {"aim_group": "Aim group"},
 }
 
 
@@ -75,11 +75,11 @@ def _mine_rows(*nodes: tuple[int, str]) -> list[dict[str, object]]:
         3,
         *nodes,
         **{
-            "Target class": blank,
-            "Form factor": blank,
-            "Source category": blank,
-            "Source URL": blank,
-            "Confidence": blank,
+            "Aim group": blank,
+            "Shape group": blank,
+            "Origin group": blank,
+            "Reference link": blank,
+            "Certainty": blank,
         },
     )
 
@@ -96,10 +96,10 @@ def test_ikmaa_tree_gives_one_node_per_row_with_path_parent_kind_and_definition(
         (3, "byClass"),
         (4, "leafA"),
         (2, "other"),
-        **{"Short description": [None, "An incident.", None, None, None]},
+        **{"Note text": [None, "An incident.", None, None, None]},
     )
 
-    parsed = parse_ikmaa_tree("DATASET", rows, EVENT_RULE, LANG)
+    parsed = parse_ikmaa_tree("Happening_Sheet", rows, EVENT_RULE, LANG)
 
     assert [(c.id, c.kind, c.path, c.depth, c.parent_id) for c in parsed.concepts] == [
         ("t-event:event", "grouping", ("event",), 1, None),
@@ -119,39 +119,39 @@ def test_ikmaa_tree_gives_one_node_per_row_with_path_parent_kind_and_definition(
 
 
 def test_landmine_ids_are_scheme_and_normalised_path_and_only_the_last_level_is_an_item_model() -> None:
-    rows = _mine_rows((1, "LandMine"), (2, "AP Mine"), (3, "PMN-2 Mine"))
+    rows = _mine_rows((1, "DeviceList"), (2, "AP Mine"), (3, "PMN-2 Mine"))
     rows[2].update(
         {
-            "Target class": "Personnel",
-            "Form factor": "round; cased",
-            "Source category": "manual",
-            "Source URL": "https://example.org/pmn",
-            "Confidence": "high",
+            "Aim group": "Personnel",
+            "Shape group": "round; cased",
+            "Origin group": "manual",
+            "Reference link": "https://example.org/pmn",
+            "Certainty": "high",
         }
     )
 
     parsed = parse_landmine(rows, LANDMINE_RULE, [], LANG)
 
     assert [(c.id, c.kind, c.parent_id) for c in parsed.concepts] == [
-        ("t-mine:landmine", "entity", None),
-        ("t-mine:landmine|ap mine", "entity", "t-mine:landmine"),
-        ("t-mine:landmine|ap mine|pmn 2 mine", "item_model", "t-mine:landmine|ap mine"),
+        ("t-mine:devicelist", "entity", None),
+        ("t-mine:devicelist|ap mine", "entity", "t-mine:devicelist"),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "item_model", "t-mine:devicelist|ap mine"),
     ]
     leaf = parsed.concepts[2]
-    assert (leaf.source_url, leaf.confidence, leaf.attrs["source_category"]) == (
+    assert (leaf.source_url, leaf.confidence, leaf.attrs["origin_group"]) == (
         "https://example.org/pmn",
         "high",
         "manual",
     )
     assert [(f.facet, f.value) for f in parsed.facets] == [
-        ("Target class", "Personnel"),
-        ("Form factor", "round"),
-        ("Form factor", "cased"),
+        ("Aim group", "Personnel"),
+        ("Shape group", "round"),
+        ("Shape group", "cased"),
     ]
 
 
 def test_rows_without_a_level_are_skipped_and_counted() -> None:
-    rows = _mine_rows((1, "LandMine"), (2, "AP Mine"))
+    rows = _mine_rows((1, "DeviceList"), (2, "AP Mine"))
     rows.insert(1, {**rows[0], "Level 1": None})
 
     parsed = parse_landmine(rows, LANDMINE_RULE, [], LANG)
@@ -160,7 +160,7 @@ def test_rows_without_a_level_are_skipped_and_counted() -> None:
     assert len(parsed.concepts) == 2
 
 
-EXCEPTION = {"sheet": "LandMine", "levels": {"Level 2": "AV Mine", "Level 3": "AV blast"}}
+EXCEPTION = {"sheet": "DeviceList", "levels": {"Level 2": "AV Mine", "Level 3": "AV blast"}}
 
 
 def _two_level_row() -> dict[str, object]:
@@ -170,34 +170,34 @@ def _two_level_row() -> dict[str, object]:
 
 
 def test_exception_row_gives_two_nodes_when_its_upper_level_has_no_row_of_its_own() -> None:
-    rows = [*_mine_rows((1, "LandMine")), _two_level_row(), *_mine_rows((3, "AV blast 2"))]
+    rows = [*_mine_rows((1, "DeviceList")), _two_level_row(), *_mine_rows((3, "AV blast 2"))]
 
     parsed = parse_landmine(rows, LANDMINE_RULE, [EXCEPTION], LANG)
 
     assert [(c.id, c.parent_id) for c in parsed.concepts] == [
-        ("t-mine:landmine", None),
-        ("t-mine:landmine|av mine", "t-mine:landmine"),
-        ("t-mine:landmine|av mine|av blast", "t-mine:landmine|av mine"),
-        ("t-mine:landmine|av mine|av blast 2", "t-mine:landmine|av mine"),
+        ("t-mine:devicelist", None),
+        ("t-mine:devicelist|av mine", "t-mine:devicelist"),
+        ("t-mine:devicelist|av mine|av blast", "t-mine:devicelist|av mine"),
+        ("t-mine:devicelist|av mine|av blast 2", "t-mine:devicelist|av mine"),
     ]
     assert parsed.issues == ["exception applied: 'AV Mine' / 'AV blast' read as two nodes"]
 
 
 def test_exception_row_gives_only_the_lower_node_when_its_upper_level_has_a_row_of_its_own() -> None:
-    rows = [*_mine_rows((1, "LandMine"), (2, "AV Mine")), _two_level_row()]
+    rows = [*_mine_rows((1, "DeviceList"), (2, "AV Mine")), _two_level_row()]
 
     parsed = parse_landmine(rows, LANDMINE_RULE, [EXCEPTION], LANG)
 
     assert [(c.id, c.parent_id) for c in parsed.concepts] == [
-        ("t-mine:landmine", None),
-        ("t-mine:landmine|av mine", "t-mine:landmine"),
-        ("t-mine:landmine|av mine|av blast", "t-mine:landmine|av mine"),
+        ("t-mine:devicelist", None),
+        ("t-mine:devicelist|av mine", "t-mine:devicelist"),
+        ("t-mine:devicelist|av mine|av blast", "t-mine:devicelist|av mine"),
     ]
     assert parsed.issues == ["exception applied: 'AV Mine' / 'AV blast' read as one node under the existing 'AV Mine'"]
 
 
 def test_exception_that_matches_no_row_is_reported_not_an_error() -> None:
-    parsed = parse_landmine(_mine_rows((1, "LandMine")), LANDMINE_RULE, [EXCEPTION], LANG)
+    parsed = parse_landmine(_mine_rows((1, "DeviceList")), LANDMINE_RULE, [EXCEPTION], LANG)
 
     assert parsed.issues == ["exception matched no row: 'AV Mine' / 'AV blast'"]
 
@@ -207,7 +207,7 @@ def test_any_other_row_with_more_than_one_level_stops_the_import_naming_its_valu
     row["Level 3"] = "Child"
 
     with pytest.raises(OntologyRowError) as excinfo:
-        parse_landmine([*_mine_rows((1, "LandMine")), row], LANDMINE_RULE, [EXCEPTION], LANG)
+        parse_landmine([*_mine_rows((1, "DeviceList")), row], LANDMINE_RULE, [EXCEPTION], LANG)
 
     assert "'Other'" in str(excinfo.value)
     assert "'Child'" in str(excinfo.value)
@@ -215,20 +215,20 @@ def test_any_other_row_with_more_than_one_level_stops_the_import_naming_its_valu
 
 def _synonym(canonical: str, label: str, kind: str, **extra: object) -> dict[str, object]:
     return {
-        "canonical_mine": canonical,
-        "synonym_or_abbreviation": label,
-        "synonym_type": kind,
-        "source_url": "https://example.org/s",
-        "confidence": "medium",
+        "main_device": canonical,
+        "alt_name": label,
+        "alt_kind": kind,
+        "ref_link": "https://example.org/s",
+        "certainty": "medium",
         "Level 2": "AP Mine",
-        "target_class": "Personnel",
+        "aim_group": "Personnel",
         **extra,
     }
 
 
 def test_synonyms_keep_their_type_verbatim_and_skip_a_repeat_of_the_pref_label() -> None:
-    rows = _mine_rows((1, "LandMine"), (2, "AP Mine"), (3, "PMN-2 Mine"))
-    rows[2]["Target class"] = "Personnel"
+    rows = _mine_rows((1, "DeviceList"), (2, "AP Mine"), (3, "PMN-2 Mine"))
+    rows[2]["Aim group"] = "Personnel"
     mines = parse_landmine(rows, LANDMINE_RULE, [], LANG)
 
     parsed = attach_synonyms(
@@ -246,12 +246,12 @@ def test_synonyms_keep_their_type_verbatim_and_skip_a_repeat_of_the_pref_label()
         (lb.label, lb.label_type, lb.source_url, lb.confidence) for lb in parsed.labels if lb.label_type != "pref"
     ]
     assert synonyms == [("PMN-2", "some_type_chm_uses", "https://example.org/s", "medium")]
-    assert parsed.issues == ["label 'PMN 2' of 't-mine:landmine|ap mine|pmn 2 mine' repeats 'PMN-2' once normalised"]
+    assert parsed.issues == ["label 'PMN 2' of 't-mine:devicelist|ap mine|pmn 2 mine' repeats 'PMN-2' once normalised"]
 
 
 def test_a_canonical_name_matching_no_concept_or_several_is_reported_never_guessed() -> None:
     mines = parse_landmine(
-        _mine_rows((1, "LandMine"), (2, "AP Mine"), (3, "Twin"), (2, "AT Mine"), (3, "Twin")), LANDMINE_RULE, [], LANG
+        _mine_rows((1, "DeviceList"), (2, "AP Mine"), (3, "Twin"), (2, "AT Mine"), (3, "Twin")), LANDMINE_RULE, [], LANG
     )
 
     parsed = attach_synonyms(mines, [_synonym("Nowhere", "NW", "t"), _synonym("Twin", "TW", "t")], SYNONYM_RULE, LANG)
@@ -264,20 +264,20 @@ def test_a_canonical_name_matching_no_concept_or_several_is_reported_never_guess
 
 
 def test_synonym_columns_that_disagree_with_the_tree_are_reported() -> None:
-    rows = _mine_rows((1, "LandMine"), (2, "AP Mine"), (3, "PMN-2 Mine"))
-    rows[2]["Target class"] = "Personnel"
+    rows = _mine_rows((1, "DeviceList"), (2, "AP Mine"), (3, "PMN-2 Mine"))
+    rows[2]["Aim group"] = "Personnel"
     mines = parse_landmine(rows, LANDMINE_RULE, [], LANG)
 
     parsed = attach_synonyms(
         mines,
-        [_synonym("PMN-2 Mine", "PMN-2", "t", **{"Level 2": "AT Mine", "target_class": "Vehicle"})],
+        [_synonym("PMN-2 Mine", "PMN-2", "t", **{"Level 2": "AT Mine", "aim_group": "Vehicle"})],
         SYNONYM_RULE,
         LANG,
     )
 
     assert parsed.issues == [
         "synonym row of 'PMN-2 Mine': 'Level 2' is 'AT Mine', the tree says 'AP Mine'",
-        "synonym row of 'PMN-2 Mine': 'target_class' is 'Vehicle', the tree says 'Personnel'",
+        "synonym row of 'PMN-2 Mine': 'aim_group' is 'Vehicle', the tree says 'Personnel'",
     ]
 
 
@@ -292,8 +292,8 @@ def test_read_workbook_gives_rows_by_header_file_name_and_checksum(tmp_path: Pat
     path = tmp_path / "Tree.xlsx"
     book = openpyxl.Workbook()
     sheet = book.active
-    sheet.title = "DATASET"
-    sheet.append(["Level 1", "Level 2", "Short description"])
+    sheet.title = "Happening_Sheet"
+    sheet.append(["Level 1", "Level 2", "Note text"])
     sheet.append(["event", None, None])
     sheet.append([None, "incident", "An incident."])
     sheet.append([None, None, None])
@@ -303,33 +303,22 @@ def test_read_workbook_gives_rows_by_header_file_name_and_checksum(tmp_path: Pat
 
     assert workbook.file_name == "Tree.xlsx"
     assert workbook.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
-    assert workbook.sheets["DATASET"] == [
-        {"Level 1": "event", "Level 2": None, "Short description": None},
-        {"Level 1": None, "Level 2": "incident", "Short description": "An incident."},
+    assert workbook.sheets["Happening_Sheet"] == [
+        {"Level 1": "event", "Level 2": None, "Note text": None},
+        {"Level 1": None, "Level 2": "incident", "Note text": "An incident."},
     ]
 
 
-def test_the_committed_rules_name_six_ikmaa_trees_the_grouping_branches_and_the_exception() -> None:
+def test_the_rules_name_the_trees_the_grouping_branches_and_the_exception() -> None:
+    """The rules and the exceptions from the synthetic private rules (M-13)."""
     rules, exceptions = load_rules()
 
-    assert sorted(rule["kind"] for rule in rules["ikmaa_trees"].values()) == [
-        "entity",
-        "enum",
-        "enum",
-        "enum",
-        "event",
-        "feature_class",
-    ]
-    assert rules["ikmaa_trees"]["DATASET"]["grouping"] == [
-        "iedTypeByActivationOperationIncident",
-        "iedContextByPlacementDeliveryIncident",
-        "iedContextByTargetPurposeIncident",
-    ]
+    kinds = sorted(rule["kind"] for rule in rules["ikmaa_trees"].values())
+    assert kinds == ["entity", "enum", "event", "feature_class"]
+    assert rules["ikmaa_trees"]["Happening_Sheet"]["grouping"] == ["groupedHappenings"]
     assert (rules["landmine"]["leaf_kind"], rules["landmine"]["class_kind"]) == ("item_model", "entity")
-    assert rules["synonyms"]["scheme"] == "landmine-synonyms"
-    assert exceptions == [
-        {"sheet": "LandMine", "levels": {"Level 2": "Anti-vehicle / anti-tank mine", "Level 3": "AV/AT blast mine"}}
-    ]
+    assert rules["synonyms"]["scheme"] == "t-mine-synonyms"
+    assert exceptions == [{"sheet": "DeviceList", "levels": {"Level 2": "Ground device", "Level 3": "Pressure device"}}]
 
 
 def _book(path: Path, sheet: str, rows: list[list[object]]) -> None:
@@ -341,15 +330,15 @@ def _book(path: Path, sheet: str, rows: list[list[object]]) -> None:
 
 
 def test_the_synonym_workbook_gets_a_scheme_row_of_its_own_with_file_name_and_checksum(tmp_path: Path) -> None:
-    _book(tmp_path / "T.xlsx", "DATASET", [["Level 1", "Short description"], ["event", None]])
-    _book(tmp_path / "M.xlsx", "LandMine", [["Level 1", "Level 2", "Level 3"], ["LandMine", None, None]])
-    _book(tmp_path / "S.xlsx", "Ark1", [["canonical_mine", "synonym_or_abbreviation", "synonym_type"]])
+    _book(tmp_path / "T.xlsx", "Happening_Sheet", [["Level 1", "Note text"], ["event", None]])
+    _book(tmp_path / "M.xlsx", "DeviceList", [["Level 1", "Level 2", "Level 3"], ["DeviceList", None, None]])
+    _book(tmp_path / "S.xlsx", "SheetA", [["main_device", "alt_name", "alt_kind"]])
     rules = {
         "language": LANG,
         "workbooks": {"ikmaa": "T.xlsx", "landmine": "M.xlsx", "synonyms": "S.xlsx"},
-        "ikmaa_trees": {"DATASET": {**EVENT_RULE, "levels": 1}},
-        "landmine": {**LANDMINE_RULE, "sheet": "LandMine"},
-        "synonyms": {**SYNONYM_RULE, "sheet": "Ark1", "scheme": "t-mine-synonyms", "title": "Test mine synonyms"},
+        "ikmaa_trees": {"Happening_Sheet": {**EVENT_RULE, "levels": 1}},
+        "landmine": {**LANDMINE_RULE, "sheet": "DeviceList"},
+        "synonyms": {**SYNONYM_RULE, "sheet": "SheetA", "scheme": "t-mine-synonyms", "title": "Test mine synonyms"},
     }
 
     ontology = load_ontology(tmp_path, rules, [])
@@ -361,12 +350,12 @@ def test_the_synonym_workbook_gets_a_scheme_row_of_its_own_with_file_name_and_ch
 
 def test_an_exact_canonical_name_wins_over_names_that_only_coincide_once_normalised() -> None:
     mines = parse_landmine(
-        _mine_rows((1, "LandMine"), (2, "AP Mine"), (3, "PMN-2 Mine"), (2, "AT Mine"), (3, "PMN 2 mine")),
+        _mine_rows((1, "DeviceList"), (2, "AP Mine"), (3, "PMN-2 Mine"), (2, "AT Mine"), (3, "PMN 2 mine")),
         LANDMINE_RULE,
         [],
         LANG,
     )
-    plain = {"Level 2": None, "target_class": None}
+    plain = {"Level 2": None, "aim_group": None}
 
     parsed = attach_synonyms(
         mines,
@@ -380,8 +369,8 @@ def test_an_exact_canonical_name_wins_over_names_that_only_coincide_once_normali
     )
 
     assert [(lb.concept_id, lb.label) for lb in parsed.labels if lb.label_type != "pref"] == [
-        ("t-mine:landmine|ap mine|pmn 2 mine", "PMN2"),
-        ("t-mine:landmine|at mine|pmn 2 mine", "PMN two"),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "PMN2"),
+        ("t-mine:devicelist|at mine|pmn 2 mine", "PMN two"),
     ]
     assert parsed.issues == ["canonical name 'pmn-2  MINE' matches 2 concepts; its synonym 'X2' is not attached"]
 

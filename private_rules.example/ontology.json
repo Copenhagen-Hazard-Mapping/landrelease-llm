@@ -1,0 +1,56 @@
+{
+  "language": "<language>",
+  "tagging": {
+    "min_length": 0
+  },
+  "workbooks": {
+    "ikmaa": "<ikmaa>",
+    "landmine": "<landmine>",
+    "synonyms": "<synonyms>"
+  },
+  "ikmaa_trees": {
+    "<sheet name>": {
+      "scheme": "<scheme>",
+      "title": "<title>",
+      "kind": "<kind>",
+      "levels": 0,
+      "grouping": [
+        "<grouping>"
+      ],
+      "description_column": "<description_column>"
+    }
+  },
+  "landmine": {
+    "sheet": "<sheet>",
+    "scheme": "<scheme>",
+    "title": "<title>",
+    "levels": 0,
+    "leaf_kind": "<leaf_kind>",
+    "class_kind": "<class_kind>",
+    "facet_columns": [
+      "<facet_columns>"
+    ],
+    "attrs_columns": {
+      "<column>": "<attrs_columns>"
+    },
+    "source_url_column": "<source_url_column>",
+    "confidence_column": "<confidence_column>"
+  },
+  "synonyms": {
+    "sheet": "<sheet>",
+    "scheme": "<scheme>",
+    "title": "<title>",
+    "match_kind": "<match_kind>",
+    "canonical": "<canonical>",
+    "label": "<label>",
+    "type": "<type>",
+    "source_url": "<source_url>",
+    "confidence": "<confidence>",
+    "path_columns": {
+      "<column>": 0
+    },
+    "facet_columns": {
+      "<column>": "<facet_columns>"
+    }
+  }
+}

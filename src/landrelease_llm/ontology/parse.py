@@ -5,8 +5,8 @@
 
 Pure: rows in, dataclasses out — no file, no database. A row is a mapping from its sheet's header
 to the cell value (`workbook.read_workbook`). What a sheet means — scheme, kinds, grouping nodes,
-columns, language — comes from the rules (`rules/ontology.json`); irregular rows from the
-exceptions (`rules/exceptions.json`). CHM's label types are passed through, never listed here.
+columns, language — comes from the rules (`ontology.json`, private: `PRIVATE_RULES_DIR`); irregular rows from the
+exceptions (`exceptions.json`, private rules). CHM's label types are passed through, never listed here.
 
 IDs are **interim** (owner, 2026-09-29): IKMAA scheme plus node name, LandMine scheme plus the
 normalised tree path; every concept carries `attrs["interim_id"] = True`.

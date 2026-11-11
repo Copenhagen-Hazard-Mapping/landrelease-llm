@@ -15,15 +15,14 @@ offsets and tokens only; no name is stored. A chunk's content is masked from its
 `mask(source[start:end]) = content` holds by construction.
 """
 
-import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from landrelease_llm.database import ConfigError
+from landrelease_llm.private_rules import load_private
 
 logger = logging.getLogger(__name__)
 
@@ -41,9 +40,9 @@ def names_file(env: Mapping[str, str]) -> Path:
 
 
 def load_masking_rules() -> dict[str, Any]:
-    """The committed masking rules: the document to search and the candidate patterns (no names)."""
-    raw = resources.files("landrelease_llm.prose").joinpath("rules", "masking.json").read_text(encoding="utf-8")
-    return json.loads(raw)
+    """The masking rules, from the private rules folder (M-12): the document to search and the candidate patterns (no
+    names)."""
+    return load_private("masking.json")
 
 
 def find_candidates(text: str, patterns: Sequence[str]) -> list[str]:

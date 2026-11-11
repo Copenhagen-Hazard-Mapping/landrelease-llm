@@ -49,6 +49,7 @@ from landrelease_llm.answer.llm import (
     Message,
 )
 from landrelease_llm.database import LOOPBACK_HOSTS, ConfigError
+from landrelease_llm.private_rules import load_private, merged
 from landrelease_llm.safe_text import terminal_safe
 
 logger = logging.getLogger("landrelease_llm.extraction.client")
@@ -58,9 +59,11 @@ DURATIONS = ("total_duration", "load_duration", "prompt_eval_duration", "eval_du
 
 
 def load_extraction_rules() -> dict[str, Any]:
-    """`rules/extraction.json`: the model, the thinking switch, the options, `num_predict` and the timeouts."""
+    """`rules/extraction.json` (the model, the thinking switch, the options, `num_predict`, the timeouts) with the
+    private rules folder's `extraction.json` laid over it (M-12): the AOAV field mapping, the mine stratum, the
+    country and the province aliases."""
     raw = resources.files("landrelease_llm.extraction").joinpath("rules", "extraction.json").read_text(encoding="utf-8")
-    return json.loads(raw)
+    return merged(json.loads(raw), load_private("extraction.json"))
 
 
 def _local_base_url(base_url: str) -> str:

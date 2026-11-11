@@ -130,11 +130,11 @@ Run them in this order, or all four at once with `ingest`.
 
 ### How long each takes
 
-Times are given only as measured, each with the hardware it was measured on: AOAV, PLACE, 4,327 records.
+Times are given only as measured, each with the hardware it was measured on: AOAV, PLACE, `<N>` records.
 
 | Command | Time | Hardware |
 |---|---|---|
-| `run --all` | 6 h 09 min for 4,327 records, 5.1 s per record (from the manifest's start and end) | MacBook Pro (MacBookPro18,2), Apple M1 Max, 10 cores, 64 GB |
+| `run --all` | `<h>` h `<min>` min for `<N>` records, `<s>` s per record (from the manifest's start and end) | MacBook Pro (MacBookPro18,2), Apple M1 Max, 10 cores, 64 GB |
 | `evaluate` | not measured | — |
 | `check` | not measured | — |
 | `load` | not measured | — |
@@ -197,7 +197,7 @@ carry:
   `intendedTarget`, `civiliansKilled`, `civiliansInjured`, `armedKilled`, `armedInjured`, `totalCasualties`, `admin1`,
   `launchMethod` and `suicideAttack`.
 
-The names come from the rules file (`corpus`). A missing or repeated ID refuses the whole file before anything runs.
+The names come from the private rules (`corpus` in `extraction.json`, in `PRIVATE_RULES_DIR`). A missing or repeated ID refuses the whole file before anything runs.
 
 **Another source needs its own reader.** The IKMAA reports are one example. If the reports are scans, they need OCR
 first.
@@ -238,7 +238,7 @@ a value, the exact words that support it, and the model's own confidence.
 The event class is derived from weapon type, activation and legacy ordnance, never asked.
 
 **The sample** (a run without `--all`): every record of the mine stratum, and a seeded random stratum of the other
-records. The mine stratum is defined by conditions on reference fields, in the rules file. Selecting the strata reads
+records. The mine stratum is defined by conditions on reference fields, in the private rules (`sample.mine_stratum`). Selecting the strata reads
 those fields; nothing of them reaches the model.
 
 ## Outputs
@@ -491,7 +491,7 @@ A resume refuses unless these match (see [How to resume](#how-to-resume)). `eval
 are not the tree in use, so two tree versions are never scored together.
 
 **Replay:** `evaluate` checks every stored reply again, and each must give its stored evidence line exactly. For the
-full run, all 4,327 stored replies reproduce their evidence lines exactly. The checks are deterministic.
+full run, all `<N>` stored replies reproduce their evidence lines exactly. The checks are deterministic.
 
 **Two runs over the same records:** `evaluate` compares runs given together (`compared_with`). It reports the
 byte-identical replies, and for the others which reply fields and which final values differ, on how many records.

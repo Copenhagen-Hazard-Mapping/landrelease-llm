@@ -17,13 +17,12 @@ Q5); it never touches `[PERSON-n]`.
 
 import bisect
 import dataclasses
-import json
 import re
 from collections.abc import Collection, Mapping, Sequence
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from landrelease_llm.private_rules import load_private
 from landrelease_llm.prose.chunking import notes_offset
 from landrelease_llm.prose.reader import ExtractedDocument, read_pdf
 
@@ -40,9 +39,7 @@ def without_markers(text: str) -> str:
 
 def load_marker_exceptions() -> dict[str, list[dict[str, Any]]]:
     """The owner's marker exceptions per document file (Q1, 2026-10-06): `note`, `context`, `action` add or refuse."""
-    rules = resources.files("landrelease_llm.prose").joinpath("rules")
-    raw = rules.joinpath("marker_exceptions.json").read_text(encoding="utf-8")
-    return json.loads(raw)
+    return load_private("marker_exceptions.json")
 
 
 def read_source(

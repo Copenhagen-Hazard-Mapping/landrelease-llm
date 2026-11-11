@@ -10,7 +10,7 @@ the database in a read-only transaction that is rolled back. Prints counts only 
 heading or a name. Exit 0 only when all six hold (VP.5 and VP.5b as amended by the owner, 2026-10-01, and
 reopened in the P3 follow-up, 2026-10-06). Each document is read as the ingestion reads it (`read_source`).
 
-- VP.2: each document of `rules/documents.json` is read again; its SHA-256 must find its row; the masking
+- VP.2: each document of `documents.json` (private rules) is read again; its SHA-256 must find its row; the masking
   spans found again must equal those stored in `attrs`; every chunk's content must equal the source at its
   offsets, masked by those spans (masking per document, so `[PERSON-n]` numbers are stable).
 - VP.5: the stored glossary headwords, in order, equal the owner's reviewed list (follow-up, owner, 2026-10-07):

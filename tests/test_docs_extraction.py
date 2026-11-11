@@ -50,7 +50,8 @@ def test_it_starts_with_ingesting_a_dataset_then_follows_the_outline() -> None:
 
 def test_the_run_time_is_given_as_measured_with_its_hardware_and_the_others_as_not_measured() -> None:
     rows = {line.split("|")[1].strip(): line for line in _text().splitlines() if line.startswith("| `")}
-    assert "6 h 09 min for 4,327 records, 5.1 s per record" in rows["`run --all`"]
+    # 6b (owner, 2026-11-11): the real corpus's record count and times are placeholders
+    assert "`<h>` h `<min>` min for `<N>` records, `<s>` s per record" in rows["`run --all`"]
     assert HARDWARE in rows["`run --all`"]
     for command in ("`evaluate`", "`check`", "`load`"):
         assert "| not measured |" in rows[command]

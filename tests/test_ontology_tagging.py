@@ -91,27 +91,16 @@ def test_denylist_entries_that_match_no_label_of_their_concept_are_reported() ->
     ]
 
 
-def test_the_committed_allowlist_lets_pmn_tag_the_pmn_mine() -> None:
-    assert load_allowlist() == [
-        {
-            "label": "PMN",
-            "concept": "landmine:landmine|anti personnel mine|ap blast mine|ap pressure/contact blast mine|pmn mine",
-        }
-    ]
+def test_the_allowlist_comes_from_the_private_rules() -> None:
+    """The synthetic private rules (M-13)."""
+    assert load_allowlist() == [{"label": "ZX1", "concept": "t-mine:device|zx1"}]
 
 
-def test_the_committed_denylist_stops_four_generic_labels_tagging_their_concepts() -> None:
-    """Owner, 2026-10-01: generic words that pass every rule and tag running text falsely."""
-    av_blast = "landmine:landmine|anti vehicle / anti tank mine|av/at blast mine|av/at blast mine"
+def test_the_denylist_comes_from_the_private_rules() -> None:
+    """The synthetic private rules (M-13)."""
     assert load_denylist() == [
-        {"label": "humanitarian", "concept": "ikmaa-actor:humanitarian"},
-        {
-            "label": "series",
-            "concept": "landmine:landmine|anti personnel mine|ap fragmentation mine|directional fragmentation mine"
-            "|p5 series mine",
-        },
-        {"label": "A mine", "concept": f"{av_blast}|topfmine a"},
-        {"label": "system", "concept": f"{av_blast}|volcano mine system"},
+        {"label": "series", "concept": "t-mine:device|series one"},
+        {"label": "system", "concept": "t-actor:system"},
     ]
 
 

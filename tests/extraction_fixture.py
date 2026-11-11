@@ -24,25 +24,25 @@ ONTOLOGY_RULES: dict[str, Any] = {
     "language": "en",
     "workbooks": {"ikmaa": "Tree.xlsx", "landmine": "Mines.xlsx", "synonyms": "Synonyms.xlsx"},
     "ikmaa_trees": {
-        "DATASET": {
+        "Happening_Sheet": {
             "scheme": "t-event",
             "title": "Test events",
             "kind": "event",
             "levels": 4,
             "grouping": [],
-            "description_column": "Short description",
+            "description_column": "Note text",
         },
-        "DATASET": {
+        "Party_Sheet": {
             "scheme": "t-actor",
             "title": "Test actors",
             "kind": "entity",
             "levels": 4,
             "grouping": [],
-            "description_column": "Short description",
+            "description_column": "Note text",
         },
     },
     "landmine": {
-        "sheet": "LandMine",
+        "sheet": "DeviceList",
         "scheme": "t-mine",
         "title": "Test mines",
         "levels": 3,
@@ -50,19 +50,19 @@ ONTOLOGY_RULES: dict[str, Any] = {
         "class_kind": "entity",
         "facet_columns": [],
         "attrs_columns": {},
-        "source_url_column": "Source URL",
-        "confidence_column": "Confidence",
+        "source_url_column": "Reference link",
+        "confidence_column": "Certainty",
     },
     "synonyms": {
-        "sheet": "Ark1",
+        "sheet": "SheetA",
         "scheme": "t-mine-synonyms",
         "title": "Test mine synonyms",
         "match_kind": "item_model",
-        "canonical": "canonical_mine",
-        "label": "synonym_or_abbreviation",
-        "type": "synonym_type",
-        "source_url": "source_url",
-        "confidence": "confidence",
+        "canonical": "main_device",
+        "label": "alt_name",
+        "type": "alt_kind",
+        "source_url": "ref_link",
+        "confidence": "certainty",
         "path_columns": {},
         "facet_columns": {},
     },
@@ -95,7 +95,7 @@ def save_book(path: Path, sheets: dict[str, list[list[object]]]) -> None:
 
 
 def _tree_rows(nodes: list[tuple[int, str, str | None]]) -> list[list[object]]:
-    rows: list[list[object]] = [[*LEVELS, "Short description", ID_COLUMN]]
+    rows: list[list[object]] = [[*LEVELS, "Note text", ID_COLUMN]]
     for level, label, stable_id in nodes:
         cells: list[object] = [None] * len(LEVELS)
         cells[level - 1] = label
@@ -108,13 +108,13 @@ def write_tree(directory: Path, events: list | None = None, actors: list | None 
     directory.mkdir(parents=True, exist_ok=True)
     save_book(
         directory / "Tree.xlsx",
-        {"DATASET": _tree_rows(events or EVENTS), "DATASET": _tree_rows(actors or ACTORS)},
+        {"Happening_Sheet": _tree_rows(events or EVENTS), "Party_Sheet": _tree_rows(actors or ACTORS)},
     )
     save_book(
         directory / "Mines.xlsx",
         {
-            "LandMine": [
-                ["Level 1", "Level 2", "Level 3", "Source URL", "Confidence"],
+            "DeviceList": [
+                ["Level 1", "Level 2", "Level 3", "Reference link", "Certainty"],
                 ["Mine", None, None, None, None],
                 [None, "AP", None, None, None],
                 [None, None, "Mine M-1", "https://example.org/m", "high"],
@@ -124,8 +124,8 @@ def write_tree(directory: Path, events: list | None = None, actors: list | None 
     save_book(
         directory / "Synonyms.xlsx",
         {
-            "Ark1": [
-                ["canonical_mine", "synonym_or_abbreviation", "synonym_type", "source_url", "confidence"],
+            "SheetA": [
+                ["main_device", "alt_name", "alt_kind", "ref_link", "certainty"],
                 ["Mine M-1", "M1", "designation_variant", "https://example.org/s", "medium"],
             ]
         },
@@ -133,12 +133,12 @@ def write_tree(directory: Path, events: list | None = None, actors: list | None 
     return directory
 
 
-LEVEL_COLUMNS = [f"Ontology level {n}" for n in range(1, 5)]
+LEVEL_COLUMNS = [f"Tree level {n}" for n in range(1, 5)]
 CHM_ROWS: list[list[object]] = [
     ["explosiveWeapon1", "Air  strike", None, "incident", "humanIncident", "blastIncident", "airStrike"],
     [None, "IED", None, "incident", "humanIncident", "ied", None],
     [None, "Mine", None, "incident", "humanIncident", "mineIncident", None],
-    [None, "IED, Mine", None, "TO BE DISCUSSED: two weapons", None, None, None],
+    [None, "IED, Mine", None, "OPEN QUESTION: two weapons", None, None, None],
     [None, "Unknown weapon", None, None, None, None, None],
     ["perpetratorGroup", "Northern army", "armyNorth", None, None, None, None],
     [None, "Army or gang", "army, gang", None, None, None, None],
@@ -153,9 +153,9 @@ CHM_ROWS: list[list[object]] = [
 def write_chm_sheet(path: Path, rows: list[list[object]] | None = None, empty_columns: int = 0) -> Path:
     """A crosswalk sheet laid out as CHM's: a title, a blank row, then the header row; `empty_columns` empty columns
     before every row, as CHM's sheet has one."""
-    header = ["Original type attributes", "Original values", "Ontology node", *LEVEL_COLUMNS]
+    header = ["Field names here", "Values here", "Node here", *LEVEL_COLUMNS]
     body = [["Made-up overview"], [None], header, *(CHM_ROWS if rows is None else rows)]
-    save_book(path, {"Event(2)": [[None] * empty_columns + row for row in body]})
+    save_book(path, {"Mapping sheet": [[None] * empty_columns + row for row in body]})
     return path
 
 
@@ -196,12 +196,12 @@ def concepts_file() -> dict[str, Any]:
             }
         },
         "chm_crosswalk": {
-            "file": "Overview.xlsx",
-            "sheet": "Event(2)",
-            "header_starts_with": "Original type attributes",
-            "values_column": "Original values",
+            "file": "Pairing.xlsx",
+            "sheet": "Mapping sheet",
+            "header_starts_with": "Field names here",
+            "values_column": "Values here",
             "level_columns": LEVEL_COLUMNS,
-            "marked_prefix": "TO BE DISCUSSED",
+            "marked_prefix": "OPEN QUESTION",
             "fields": {"explosiveWeapon1": "path", "perpetratorGroup": "label", "intendedTarget": "label"},
         },
     }
@@ -362,7 +362,7 @@ def write_inputs(directory: Path, features: list[dict[str, Any]]) -> dict[str, P
     report's nodes, the owner's crosswalk, both boundary files, the district table and the corpus; and an empty output
     directory."""
     tree = write_tree(directory / "tree")
-    write_chm_sheet(tree / "Overview.xlsx")
+    write_chm_sheet(tree / "Pairing.xlsx")
     concepts = {**concepts_file(), "reports": REPORTS}
     (directory / "concepts.json").write_text(json.dumps(concepts), encoding="utf-8")
     (directory / "crosswalk.json").write_text(json.dumps(owner_crosswalk()), encoding="utf-8")

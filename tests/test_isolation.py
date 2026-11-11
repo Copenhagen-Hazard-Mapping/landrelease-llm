@@ -9,6 +9,7 @@ real `conftest.py`, so that a test which fails there does not fail this one. No 
 """
 
 import os
+import shutil
 import socket
 import stat
 import tempfile
@@ -221,6 +222,7 @@ def test_in_a_child_suite_a_swallowed_refusal_fails_and_a_db_test_reaches_loopba
 ) -> None:
     pytester.makeconftest((TESTS / "conftest.py").read_text(encoding="utf-8"))
     pytester.makepyfile(isolation=(TESTS / "isolation.py").read_text(encoding="utf-8"))
+    shutil.copytree(TESTS / "private_rules", pytester.path / "private_rules")  # the real conftest copies them (M-12)
     pytester.makepyfile(test_child=CHILD_SUITE)
     pytester.makeini("[pytest]\nmarkers =\n    db: synthetic db tests\n")
 

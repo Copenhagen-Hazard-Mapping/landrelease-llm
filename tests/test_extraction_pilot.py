@@ -104,7 +104,7 @@ def test_pilot_json_names_the_attribution_the_workbooks_and_where_accuracy_comes
 ) -> None:
     _, report, _ = piloted
     assert report["source"].startswith("Source: Action on Armed Violence")
-    assert sorted(report["workbooks"]) == ["Mines.xlsx", "Overview.xlsx", "Synonyms.xlsx", "Tree.xlsx"]
+    assert sorted(report["workbooks"]) == ["Mines.xlsx", "Pairing.xlsx", "Synonyms.xlsx", "Tree.xlsx"]
     assert report["code_revision"] == "rev1"
     assert "evaluate" in report["accuracy"]
 

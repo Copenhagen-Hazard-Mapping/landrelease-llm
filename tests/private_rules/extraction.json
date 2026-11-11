@@ -1,0 +1,92 @@
+{
+  "corpus": {
+    "source_key": "aoav",
+    "id_field": "event_id",
+    "text_field": "eventDescription",
+    "reference_fields": [
+      "explosiveWeapon1",
+      "activationMethod",
+      "unexploded",
+      "perpetratorGroup",
+      "intendedTarget",
+      "civiliansKilled",
+      "civiliansInjured",
+      "armedKilled",
+      "armedInjured",
+      "totalCasualties",
+      "admin1",
+      "launchMethod",
+      "suicideAttack"
+    ]
+  },
+  "reference": {
+    "weapon_type": "explosiveWeapon1",
+    "activation": "activationMethod",
+    "legacy_ordnance": "unexploded",
+    "perpetrator": "perpetratorGroup",
+    "target": "intendedTarget",
+    "province": "admin1"
+  },
+  "evaluation": {
+    "counts": {
+      "civilians_killed": "civiliansKilled",
+      "civilians_injured": "civiliansInjured",
+      "armed_killed": "armedKilled",
+      "armed_injured": "armedInjured"
+    },
+    "totals": {
+      "killed_total": [
+        "civiliansKilled",
+        "armedKilled"
+      ],
+      "injured_total": [
+        "civiliansInjured",
+        "armedInjured"
+      ]
+    },
+    "suicide_attack": {
+      "field": "suicideAttack",
+      "counts": [
+        "killed_total",
+        "armed_killed"
+      ],
+      "values": {
+        "Yes": "Suicide attack",
+        "No": "No suicide attack",
+        "Unclear": "Unclear"
+      }
+    }
+  },
+  "compound": {
+    "field": "explosiveWeapon1",
+    "separator": ","
+  },
+  "sample": {
+    "mine_stratum": [
+      {
+        "field": "launchMethod",
+        "equals": "Mine"
+      },
+      {
+        "field": "activationMethod",
+        "equals": "Victim-activated"
+      },
+      {
+        "field": "unexploded",
+        "filled": true
+      }
+    ],
+    "expected_mine_stratum": 3
+  },
+  "country": "ZZ",
+  "province_aliases": {
+    "ZZ": {
+      "P-N": [
+        "North Land"
+      ],
+      "P-S": [
+        "Southland Gov"
+      ]
+    }
+  }
+}

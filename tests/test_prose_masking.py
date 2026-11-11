@@ -115,10 +115,10 @@ def test_a_name_across_a_chunk_boundary_is_masked_on_both_sides() -> None:
     assert masked_content(REPORT, spans, cut, cut + 12).startswith("[PERSON-1]")
 
 
-def test_the_committed_rules_name_the_report_and_a_pattern_that_finds_the_synthetic_names() -> None:
+def test_the_private_rules_name_the_report_and_a_pattern_that_finds_the_synthetic_names() -> None:
     from landrelease_llm.prose.masking import load_masking_rules
 
     rules = load_masking_rules()
 
-    assert rules["document"] == "REMOVED_REMOVED.pdf"
+    assert rules["document"] == "synthetic-report.pdf"
     assert find_candidates(REPORT, rules["candidate_patterns"]) == ["Karim Aziz", "Leyla Omar"]

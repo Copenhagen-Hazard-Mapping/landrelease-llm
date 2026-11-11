@@ -17,10 +17,15 @@ Creating and dropping go through `landrelease_llm.testdb`, whose admin connectio
 CREATE DATABASE and DROP DATABASE IF EXISTS … WITH (FORCE). Nothing here starts, stops or rebuilds
 the container; if it cannot be reached, the session fails.
 
+The private rules (M-12, M-13) are the synthetic files of `tests/private_rules/`, copied when this file is imported,
+before any test module (some read the rules at import), to a temporary directory outside the repository, which
+`PRIVATE_RULES_DIR` names. A value in the developer's shell is replaced, so no test reads the owner's private rules.
+
 Matplotlib's cache goes to a temporary directory (`MPLCONFIGDIR`, P5b B2), set before any test module imports it.
 """
 
 import os
+import shutil
 import socket
 import tempfile
 from collections.abc import Iterator
@@ -41,7 +46,7 @@ from isolation import (
     write_private_env,
 )
 
-from landrelease_llm import database
+from landrelease_llm import database, private_rules
 from landrelease_llm.answer import llm
 from landrelease_llm.database import TEST_URL_KEY, read_env_file, require_test_url
 from landrelease_llm.testdb import admin_connection as open_admin_connection
@@ -58,6 +63,11 @@ os.environ.setdefault("MPLCONFIGDIR", tempfile.mkdtemp(prefix="mplconfig-"))
 #: The guard the patched socket functions consult. Module state, because `pytest_runtest_setup` sets it for each test
 #: before any of that test's fixtures, session-scoped ones included, can open a connection.
 GUARD = Guard()
+#: The synthetic private rules, copied for the run before any test module is imported (M-12, M-13).
+SYNTHETIC_RULES = Path(__file__).resolve().parent / "private_rules"
+os.environ[private_rules.PRIVATE_RULES_KEY] = shutil.copytree(
+    SYNTHETIC_RULES, Path(tempfile.mkdtemp(prefix="private-rules-")) / "rules"
+).as_posix()
 
 
 def _is_db(item: pytest.Item) -> bool:

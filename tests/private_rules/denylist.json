@@ -1,0 +1,10 @@
+[
+  {
+    "label": "series",
+    "concept": "t-mine:device|series one"
+  },
+  {
+    "label": "system",
+    "concept": "t-actor:system"
+  }
+]

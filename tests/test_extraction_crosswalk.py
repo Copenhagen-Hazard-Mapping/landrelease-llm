@@ -43,7 +43,7 @@ def _scopes(nodes: dict[str, Node]) -> dict[str, tuple[Node, ...]]:
 
 
 def _chm(nodes: dict[str, Node], tmp_path: Path, rows: list | None = None, owner: dict | None = None) -> tuple:
-    sheet = xw.read_chm_sheet(write_chm_sheet(tmp_path / "Overview.xlsx", rows), LAYOUT)
+    sheet = xw.read_chm_sheet(write_chm_sheet(tmp_path / "Pairing.xlsx", rows), LAYOUT)
     return xw.chm_entries(sheet, LAYOUT, nodes, _scopes(nodes), owner or owner_crosswalk())
 
 
@@ -55,7 +55,7 @@ def _by_value(entries: list[xw.Entry]) -> dict[str, xw.Entry]:
 
 
 def test_the_sheet_is_read_from_the_header_row_with_attributes_holding_downwards(tmp_path: Path) -> None:
-    sheet = xw.read_chm_sheet(write_chm_sheet(tmp_path / "Overview.xlsx"), LAYOUT)
+    sheet = xw.read_chm_sheet(write_chm_sheet(tmp_path / "Pairing.xlsx"), LAYOUT)
     assert len(sheet.rows) == len(CHM_ROWS)
     first_two = [(r.attribute, r.value) for r in sheet.rows[:2]]
     assert first_two == [("explosiveWeapon1", "Air strike"), ("explosiveWeapon1", "IED")]
@@ -76,19 +76,19 @@ def test_empty_leading_columns_shift_the_layout_and_change_nothing(tmp_path: Pat
 
 
 def test_the_header_marker_counts_only_as_a_rows_first_filled_cell(tmp_path: Path) -> None:
-    rows = [["note", "Original type attributes"], ["explosiveWeapon1", "IED", None, "incident", "humanIncident", "ied"]]
-    path = tmp_path / "Overview.xlsx"
-    save_book(path, {"Event(2)": rows})
-    with pytest.raises(ValueError, match="no row starts with 'Original type attributes'"):
+    rows = [["note", "Field names here"], ["explosiveWeapon1", "IED", None, "incident", "humanIncident", "ied"]]
+    path = tmp_path / "Pairing.xlsx"
+    save_book(path, {"Mapping sheet": rows})
+    with pytest.raises(ValueError, match="no row starts with 'Field names here'"):
         xw.read_chm_sheet(path, LAYOUT)
 
 
 def test_a_sheet_without_the_header_marker_or_a_column_is_refused(tmp_path: Path) -> None:
-    path = write_chm_sheet(tmp_path / "Overview.xlsx")
-    with pytest.raises(ValueError, match="no row starts with 'Original attributes'"):
-        xw.read_chm_sheet(path, {**LAYOUT, "header_starts_with": "Original attributes"})
-    with pytest.raises(ValueError, match="no column 'Ontology level 9'"):
-        xw.read_chm_sheet(path, {**LAYOUT, "level_columns": ["Ontology level 9"]})
+    path = write_chm_sheet(tmp_path / "Pairing.xlsx")
+    with pytest.raises(ValueError, match="no row starts with 'Field names wrong'"):
+        xw.read_chm_sheet(path, {**LAYOUT, "header_starts_with": "Field names wrong"})
+    with pytest.raises(ValueError, match="no column 'Tree level 9'"):
+        xw.read_chm_sheet(path, {**LAYOUT, "level_columns": ["Tree level 9"]})
     with pytest.raises(ValueError, match="has no sheet 'Event'"):
         xw.read_chm_sheet(path, {**LAYOUT, "sheet": "Event"})
 
@@ -245,7 +245,7 @@ def test_every_value_neither_file_covers_is_listed_with_its_count(nodes: dict[st
 
 
 def test_compound_values_are_those_with_a_comma_compared_with_chms_marked_rows(tmp_path: Path) -> None:
-    sheet = xw.read_chm_sheet(write_chm_sheet(tmp_path / "Overview.xlsx"), LAYOUT)
+    sheet = xw.read_chm_sheet(write_chm_sheet(tmp_path / "Pairing.xlsx"), LAYOUT)
     records = [
         _record("1", explosiveWeapon1="IED, Mine"),
         _record("2", explosiveWeapon1="IED,  Mine"),

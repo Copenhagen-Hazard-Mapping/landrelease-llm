@@ -1,0 +1,92 @@
+{
+  "tokenizer": "BAAI/bge-m3",
+  "tokenizer_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+  "limit": 400,
+  "embedding": {
+    "model": "BAAI/bge-m3",
+    "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+    "model_id": 1
+  },
+  "documents": [
+    {
+      "file": "synthetic-report.pdf",
+      "title": "A synthetic field report",
+      "doc_type": "vocab-document-type:report",
+      "lang": "en",
+      "country": "ZZ",
+      "published": "2001-01-01",
+      "sensitivity": "internal",
+      "source_org": "A synthetic publisher",
+      "data_terms": "synthetic terms",
+      "masking": true,
+      "chunking": {
+        "kind": "report",
+        "front_matter": "^CONTENTS$",
+        "chapter_size": 14.0,
+        "chapters": 3,
+        "items_under": 2,
+        "items": 4,
+        "section_pattern": "^\\d+\\. [A-Z ]+$",
+        "entry_marker": "^Ref:",
+        "field_labels": [
+          "Area:"
+        ],
+        "context_field": "Area:",
+        "notes": {
+          "first_pattern": "^1 ",
+          "expected": 1
+        }
+      }
+    },
+    {
+      "file": "synthetic-glossary.pdf",
+      "title": "A synthetic glossary",
+      "doc_type": "vocab-document-type:glossary",
+      "lang": "en",
+      "country": "ZZ",
+      "published": null,
+      "sensitivity": "public",
+      "source_org": "A synthetic publisher",
+      "data_terms": "synthetic terms",
+      "masking": false,
+      "chunking": {
+        "kind": "glossary",
+        "headword_sizes": [
+          11.0
+        ],
+        "section": "^GLOSSARY$",
+        "front_matter": "^CONTENTS$",
+        "letter_pattern": "^[A-Z]$",
+        "abbreviation_pattern": "^[A-Z]{2,}$",
+        "annex": {
+          "pattern": "^ANNEX$",
+          "min_size": 12.0,
+          "clause_pattern": "^\\d+\\.",
+          "top_level_min_size": 12.0
+        },
+        "record": {
+          "pattern": "^Record$",
+          "min_size": 10.0
+        }
+      }
+    },
+    {
+      "file": "synthetic-standard.pdf",
+      "title": "A synthetic standard",
+      "doc_type": "vocab-document-type:standard",
+      "lang": "en",
+      "country": "ZZ",
+      "published": null,
+      "sensitivity": "public",
+      "source_org": "A synthetic publisher",
+      "data_terms": "synthetic terms",
+      "masking": false,
+      "chunking": {
+        "kind": "numbered",
+        "clause_pattern": "^\\d+(\\.\\d+)*\\s",
+        "top_level_min_size": 12.0,
+        "front_matter": "^Contents$"
+      }
+    }
+  ]
+}

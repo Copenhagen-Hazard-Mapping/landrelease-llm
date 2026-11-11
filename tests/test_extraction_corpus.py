@@ -93,13 +93,15 @@ def test_the_same_seed_and_records_give_the_same_ids_and_another_seed_others() -
 def test_a_mine_stratum_of_another_size_than_expected_is_logged(caplog: pytest.LogCaptureFixture) -> None:
     records = _records(2, launchMethod="Mine")
     with caplog.at_level(logging.WARNING, "landrelease_llm.extraction.corpus"):
-        draw_sample(records, _sample_rules(size=10, random_min=4, expected=147))
-    assert "mine stratum: 2 records, expected 147" in caplog.text
+        draw_sample(records, _sample_rules(size=10, random_min=4, expected=7))
+    assert "mine stratum: 2 records, expected 7" in caplog.text
 
 
-def test_the_rules_files_mine_stratum_and_sample_size() -> None:
+def test_the_rules_mine_stratum_and_sample_size() -> None:
+    """The sample size from the tracked rules; the mine stratum and its expected size from the synthetic private rules
+    (M-12)."""
     sample = extraction_rules()["sample"]
-    assert (sample["size"], sample["random_min"], sample["expected_mine_stratum"]) == (500, 250, 147)
+    assert (sample["size"], sample["random_min"], sample["expected_mine_stratum"]) == (500, 250, 3)
     assert sample["mine_stratum"] == [
         {"field": "launchMethod", "equals": "Mine"},
         {"field": "activationMethod", "equals": "Victim-activated"},

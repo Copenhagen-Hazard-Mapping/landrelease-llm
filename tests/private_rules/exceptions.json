@@ -1,0 +1,9 @@
+[
+  {
+    "sheet": "DeviceList",
+    "levels": {
+      "Level 2": "Ground device",
+      "Level 3": "Pressure device"
+    }
+  }
+]

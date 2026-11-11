@@ -205,14 +205,15 @@ def test_two_provinces_sharing_a_normalised_alias_are_refused(units: tuple[list[
         build_gazetteer(*units, aliases, DISTRICT_TABLE, RULES)
 
 
-def test_the_repositorys_aliases_share_no_normalised_name() -> None:
+def test_the_private_rules_aliases_share_no_normalised_name() -> None:
+    """On the synthetic private rules; the owner's aliases are checked by `check` and the run (`alias_problems`)."""
     rules = load_extraction_rules()
     names, owners = NameRules.from_rules(rules), {}
     for iso, aliases in rules["province_aliases"][rules["country"]].items():
         for alias in aliases:
             owners.setdefault(normalise_name(alias, names), set()).add(iso)
     assert {name: isos for name, isos in owners.items() if len(isos) > 1} == {}
-    assert len(rules["province_aliases"][rules["country"]]) == 18
+    assert len(rules["province_aliases"][rules["country"]]) == 2
 
 
 @pytest.fixture

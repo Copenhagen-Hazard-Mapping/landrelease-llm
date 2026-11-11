@@ -3,27 +3,26 @@
 
 """Storing a prose document and its chunks in `rag.document` and `rag.chunk`, idempotently.
 
-The document is keyed by its SHA-256; its metadata comes from the owner's rules
-(`rules/documents.json`). A chunk row holds the masked content — masked from its source span — and its
-`context` and `heading_path` masked the same way, so no listed name is stored; `content_norm` is the
-content with whitespace collapsed, for BM25; `token_count` counts the stored content. The masking spans
-go into `rag.document.attrs` as offsets and tokens only. A second ingestion of the same document changes
-no row; changed chunks are updated in place, keyed by (document, seq).
+The document is keyed by its SHA-256; its metadata comes from the owner's rules (`documents.json`, private:
+`PRIVATE_RULES_DIR`). A chunk row holds the masked content — masked from its source span — and its `context` and
+`heading_path` masked the same way, so no listed name is stored; `content_norm` is the content with whitespace
+collapsed, for BM25; `token_count` counts the stored content. The masking spans go into `rag.document.attrs` as offsets
+and tokens only. A second ingestion of the same document changes no row; changed chunks are updated in place, keyed by
+(document, seq).
 
 Deliberately not here: embeddings (group 6), tags (group 7), reading `.env`.
 """
 
 import datetime as dt
-import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import astuple, dataclass
-from importlib import resources
 from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
 
+from landrelease_llm.private_rules import commit_hash, load_private
 from landrelease_llm.prose.chunking import Chunk
 from landrelease_llm.prose.markers import without_markers
 from landrelease_llm.prose.masking import Span, masked_content
@@ -55,8 +54,8 @@ class ChunkRow:
 
 
 def _rules() -> dict[str, Any]:
-    raw = resources.files("landrelease_llm.prose").joinpath("rules", "documents.json").read_text(encoding="utf-8")
-    return json.loads(raw)
+    """`documents.json`, from the private rules folder (M-12)."""
+    return load_private("documents.json")
 
 
 def load_document_rules() -> list[dict[str, Any]]:
@@ -67,7 +66,7 @@ def load_document_rules() -> list[dict[str, Any]]:
 def load_ingest_settings() -> tuple[str, str, int]:
     """The tokenizer that counts tokens, its pinned revision, and the chunk limit in tokens."""
     rules = _rules()
-    return rules["tokenizer"], rules["tokenizer_revision"], rules["limit"]
+    return rules["tokenizer"], commit_hash(rules, "tokenizer_revision", "tokenizer_revision"), rules["limit"]
 
 
 def document_row(

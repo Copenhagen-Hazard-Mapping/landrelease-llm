@@ -1,0 +1,6 @@
+{
+  "document": "synthetic-report.pdf",
+  "candidate_patterns": [
+    "\\b([A-Z][a-z'\u2019\\-]+(?:\\s+[A-Z][a-z'\u2019\\-]+){1,3}),?\\s+(?:aged\\s+)?\\d{1,2}(?:\\s+years(?:\\s+old)?)?,?\\s+from\\b"
+  ]
+}

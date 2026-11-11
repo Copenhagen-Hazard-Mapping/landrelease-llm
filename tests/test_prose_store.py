@@ -76,22 +76,14 @@ def _rows() -> tuple:
     return document, spans, chunks
 
 
-def test_the_committed_rules_describe_three_documents_with_types_terms_and_a_structure() -> None:
+def test_the_private_rules_describe_three_documents_with_types_terms_and_a_structure() -> None:
+    """The synthetic private rules (M-12)."""
     rules = {rule["file"]: rule for rule in load_document_rules()}
 
-    assert sorted(rules) == [
-        "REMOVED_REMOVED.pdf",
-        "IMAS_04.10_Ed.2_Am.13_Terms_Definitions_and_Abbreviations.pdf",
-        "IMAS_07.11_Ed.2.pdf",
-    ]
     assert {f: (r["doc_type"], r["chunking"]["kind"], r["masking"]) for f, r in rules.items()} == {
-        "REMOVED_REMOVED.pdf": ("vocab-document-type:report", "report", True),
-        "IMAS_04.10_Ed.2_Am.13_Terms_Definitions_and_Abbreviations.pdf": (
-            "vocab-document-type:glossary",
-            "glossary",
-            False,
-        ),
-        "IMAS_07.11_Ed.2.pdf": ("vocab-document-type:standard", "numbered", False),
+        "synthetic-report.pdf": ("vocab-document-type:report", "report", True),
+        "synthetic-glossary.pdf": ("vocab-document-type:glossary", "glossary", False),
+        "synthetic-standard.pdf": ("vocab-document-type:standard", "numbered", False),
     }
     assert all(r["data_terms"] and r["lang"] == "en" for r in rules.values())
 

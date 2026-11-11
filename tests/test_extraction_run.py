@@ -221,7 +221,7 @@ def test_no_output_holds_a_geometry_or_a_coordinate(tmp_path: Path) -> None:
 def test_every_output_carries_the_attribution_and_every_workbooks_hash(tmp_path: Path) -> None:
     run_dir, _, _ = _run_all(tmp_path)
     workbooks = _workbooks(tmp_path)
-    assert sorted(workbooks) == ["Mines.xlsx", "Overview.xlsx", "Synonyms.xlsx", "Tree.xlsx"]
+    assert sorted(workbooks) == ["Mines.xlsx", "Pairing.xlsx", "Synonyms.xlsx", "Tree.xlsx"]
     for name in ("manifest.json", "areas.json"):
         data = json.loads((run_dir / name).read_text(encoding="utf-8"))
         assert (data["source"], data["workbooks"]) == (SOURCE, workbooks), name
@@ -375,9 +375,9 @@ def test_resume_refuses_another_code_revision(tmp_path: Path) -> None:
 
 def test_resume_refuses_a_changed_workbook(tmp_path: Path) -> None:
     run_dir, _, _ = _run_all(tmp_path)
-    header = ["canonical_mine", "synonym_or_abbreviation", "synonym_type", "source_url", "confidence"]
+    header = ["main_device", "alt_name", "alt_kind", "ref_link", "certainty"]
     row = ["Mine M-1", "M-ONE", "designation_variant", "https://example.org/s2", "medium"]
-    save_book(tmp_path / "tree" / "Synonyms.xlsx", {"Ark1": [header, row]})
+    save_book(tmp_path / "tree" / "Synonyms.xlsx", {"SheetA": [header, row]})
     setup = _setup(_inputs_of(tmp_path))
     with pytest.raises(RunRefused, match="resume_differs: inputs.workbooks"):
         resume_run(setup, run_dir, "rev1", FakeOllama().factory())

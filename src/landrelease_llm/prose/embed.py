@@ -6,14 +6,15 @@
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.prose.embed)
 
 Reads `DEV_DATABASE_URL` from `.env` (the URL passes the local guard). Loads the embedding model at its pinned revision
-from `rules/documents.json` (from the local cache: `HF_HUB_OFFLINE=1`, F3; the device is sentence-transformers' own
-choice) and embeds context plus content of every chunk without an embedding for the model, normalised. Shows counts and
-the time only; no text.
+from `documents.json` (private: `PRIVATE_RULES_DIR`) (from the local cache: `HF_HUB_OFFLINE=1`, F3; the device is
+sentence-transformers' own choice) and embeds context plus content of every chunk without an embedding for the model,
+normalised. Shows counts and the time only; no text.
 
-The model and its tokenizer are pinned to one revision in `rules/documents.json`. Every command that loads them —
-ingestion, embedding, `ask`, grading, evaluation — runs offline (`HF_HUB_OFFLINE=1` unless set otherwise, F3), from the
-local Hugging Face cache. On a new machine, fetch the pinned revision once: run the ingestion (the tokenizer) and the
-embedding (the model) each once with `HF_HUB_OFFLINE=0` in front of the command; after that every command runs offline.
+The model and its tokenizer are pinned to one revision in `documents.json`, a full commit hash (checked). Every command
+that loads them — ingestion, embedding, `ask`, grading, evaluation — runs offline (`HF_HUB_OFFLINE=1` unless set
+otherwise, F3), from the local Hugging Face cache. On a new machine, fetch the pinned revision once: run the ingestion
+(the tokenizer) and the embedding (the model) each once with `HF_HUB_OFFLINE=0` in front of the command; after that
+every command runs offline.
 """
 
 import logging

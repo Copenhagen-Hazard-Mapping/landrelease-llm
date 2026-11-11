@@ -40,7 +40,7 @@ CORPUS_DEFAULTS = {"activationMethod": "Unclear", "unexploded": None, "admin1": 
 
 def _setup(tmp_path: Path, events: list | None = None, corpus: list | None = None) -> CheckInputs:
     tree = write_tree(tmp_path / "tree", events=events)
-    write_chm_sheet(tree / "Overview.xlsx")
+    write_chm_sheet(tree / "Pairing.xlsx")
     (tmp_path / "concepts.json").write_text(json.dumps(concepts_file()), encoding="utf-8")
     (tmp_path / "crosswalk.json").write_text(json.dumps(owner_crosswalk()), encoding="utf-8")
     adm1, adm2 = write_boundaries(tmp_path)
@@ -230,7 +230,7 @@ def test_issue_kinds_come_from_the_messages_fixed_start() -> None:
             [],
             issues=[
                 "exception applied: 'a' / 'b' read as two nodes",
-                "synonym row of 'x': 'Target class' is 'A', the tree says 'B'",
+                "synonym row of 'x': 'Aim group' is 'A', the tree says 'B'",
                 "canonical name 'x' matches 2; its synonym 'y' is not attached",
                 "label 'y' of 'm:x' repeats 'y' once normalised",
             ],

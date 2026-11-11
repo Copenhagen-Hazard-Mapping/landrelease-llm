@@ -8,12 +8,11 @@ For a document whose `attrs` record note markers, the embedded content drops the
 none already.
 """
 
-import json
 from collections.abc import Callable, Sequence
-from importlib import resources
 
 import psycopg
 
+from landrelease_llm.private_rules import commit_hash, load_private
 from landrelease_llm.prose.markers import without_markers
 
 Encoder = Callable[[Sequence[str]], Sequence[Sequence[float]]]
@@ -26,9 +25,8 @@ def embedding_text(context: str | None, content: str) -> str:
 
 def load_embedding_settings() -> tuple[str, str, int]:
     """The embedding model, its pinned revision, and its id in `rag.embedding_model`."""
-    raw = resources.files("landrelease_llm.prose").joinpath("rules", "documents.json").read_text(encoding="utf-8")
-    rules = json.loads(raw)["embedding"]
-    return rules["model"], rules["revision"], rules["model_id"]
+    rules = load_private("documents.json")["embedding"]
+    return rules["model"], commit_hash(rules, "revision", "embedding.revision"), rules["model_id"]
 
 
 def embed_missing(conn: psycopg.Connection, model_id: int, encode: Encoder, batch_size: int) -> int:

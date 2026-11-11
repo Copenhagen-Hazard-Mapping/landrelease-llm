@@ -39,7 +39,7 @@ This README is for the person who sets up and runs the pipeline.
 - **Docker**, for the database container. The image is built from `docker/testdb/Dockerfile`: PostgreSQL 18 with
   PostGIS 3.6, pgvector (tested with 0.8.6) and pg_textsearch (tested with 1.4.0).
 - **The source documents**, in a directory outside the repository, for example `/path/to/sources`. The repository
-  holds no documents. The files are named in `src/landrelease_llm/prose/rules/documents.json`.
+  holds no documents. The files are named in `documents.json` in the private rules folder (`PRIVATE_RULES_DIR`).
 - **Ollama**, with the pinned model `gemma4-26b:q4km`, digest prefix `001e5dafc3c7`. It serves the Ask page's
   default model and the extraction. The name and prefix are pinned in `src/landrelease_llm/answer/rules/answer.json`.
   The extraction's own copy is in `src/landrelease_llm/extraction/rules/extraction.json`, and a test keeps the two
@@ -119,6 +119,7 @@ directories, all outside the repository:
 | `ONTOLOGY_DIR` | The directory of CHM's ontology workbooks | ontology import |
 | `ONTOLOGY_REPORT_DIR` | Where the ontology import writes its report. It must lie outside the repository. | ontology import |
 | `EVAL_QUESTIONS_FILE` | The evaluation questions, a JSON-lines file outside the repository | grading |
+| `PRIVATE_RULES_DIR` | The private rules: the corpus, the AOAV field mapping, the province aliases and the ontology's reading rules (schema in `private_rules.example/`). A value in the process environment wins. It is refused inside the repository. | ingestion, ontology import, extraction, retrieval, the checks |
 
 ### Process environment only
 
@@ -313,7 +314,8 @@ file. Write the candidates once:
 
 ### 3. The documents
 
-The rules per document live in `src/landrelease_llm/prose/rules/documents.json`. Each entry names:
+The rules per document live in `documents.json` in the private rules folder (`PRIVATE_RULES_DIR`); its schema is in
+`private_rules.example/`. Each entry names:
 
 - the file in `DOCUMENTS_DIR`, its title and document type;
 - its language, country and dates;
@@ -759,7 +761,8 @@ migrations/           Alembic environment and revisions 0001-0006
 src/landrelease_llm/
   database.py         connection URLs from .env and the guards in front of every local connection
   ontology/           the ontology import; rules/ holds the reading rules
-  prose/              reading, chunking, masking, storing, embedding, tagging; rules/documents.json
+  prose/              reading, chunking, masking, storing, embedding, tagging
+  private_rules.py    the private rules folder (PRIVATE_RULES_DIR), outside the repository
   retrieval/          search, fusion, ask, grading, evaluation; rules/retrieval.json
   answer/             prompt, chat models (Mistral; the local model through Ollama), the model choice, recording,
                       smoke test, terminal answers; rules/answer.json
@@ -773,6 +776,7 @@ scripts/
   run_app.sh          starts the two-page app
   run_ui.sh           starts the Ask page alone
   check_*.py          read-only checks after an import or ingestion
+private_rules.example/  the schema of the private rules files, placeholders only
 tests/                pytest; tests marked `db` need the local container
 docs/extraction.md    the record extraction
 docker/testdb/        Docker image for the local test container

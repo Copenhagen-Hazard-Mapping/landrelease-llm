@@ -1,0 +1,82 @@
+{
+  "language": "en",
+  "tagging": {
+    "min_length": 4
+  },
+  "workbooks": {
+    "ikmaa": "Tree.xlsx",
+    "landmine": "Mines.xlsx",
+    "synonyms": "Synonyms.xlsx"
+  },
+  "ikmaa_trees": {
+    "Happening_Sheet": {
+      "scheme": "t-event",
+      "title": "Synthetic events",
+      "kind": "event",
+      "levels": 4,
+      "grouping": [
+        "groupedHappenings"
+      ],
+      "description_column": "Note text"
+    },
+    "Party_Sheet": {
+      "scheme": "t-actor",
+      "title": "Synthetic actors",
+      "kind": "entity",
+      "levels": 4,
+      "grouping": [],
+      "description_column": "Note text"
+    },
+    "Colour_Sheet": {
+      "scheme": "t-colour",
+      "title": "Synthetic colours",
+      "kind": "enum",
+      "levels": 4,
+      "grouping": [],
+      "description_column": "Note text"
+    },
+    "Shape_Sheet": {
+      "scheme": "t-shape",
+      "title": "Synthetic shapes",
+      "kind": "feature_class",
+      "levels": 4,
+      "grouping": [],
+      "description_column": "Note text"
+    }
+  },
+  "landmine": {
+    "sheet": "DeviceList",
+    "scheme": "t-mine",
+    "title": "Synthetic devices",
+    "levels": 3,
+    "leaf_kind": "item_model",
+    "class_kind": "entity",
+    "facet_columns": [
+      "Aim group",
+      "Shape group"
+    ],
+    "attrs_columns": {
+      "Origin group": "origin_group"
+    },
+    "source_url_column": "Reference link",
+    "confidence_column": "Certainty"
+  },
+  "synonyms": {
+    "sheet": "SheetA",
+    "scheme": "t-mine-synonyms",
+    "title": "Synthetic device synonyms",
+    "match_kind": "item_model",
+    "canonical": "main_device",
+    "label": "alt_name",
+    "type": "alt_kind",
+    "source_url": "ref_link",
+    "confidence": "certainty",
+    "path_columns": {
+      "Level 2": 1,
+      "Level 3": 2
+    },
+    "facet_columns": {
+      "aim_group": "Aim group"
+    }
+  }
+}

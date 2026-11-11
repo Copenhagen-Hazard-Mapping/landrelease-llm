@@ -45,7 +45,7 @@ def test_each_node_carries_the_interim_id_and_the_stable_id_from_the_id_column(n
     assert ied.path == ("incident", "humanIncident", "ied")
     assert ied.parent_interim_id == "t-event:humanIncident"
     assert ied.description == "A made-up ied."
-    assert nodes["t-mine:mine|ap|mine m 1"].stable_id is None  # the LandMine tree has no stable IDs
+    assert nodes["t-mine:mine|ap|mine m 1"].stable_id is None  # the DeviceList tree has no stable IDs
 
 
 def test_a_stable_id_used_twice_is_a_problem(tmp_path: Path) -> None:

@@ -27,37 +27,37 @@ RULES = {
     "language": LANG,
     "workbooks": {"ikmaa": "Tree.xlsx", "landmine": "Mines.xlsx", "synonyms": "Synonyms.xlsx"},
     "ikmaa_trees": {
-        "DATASET": {
+        "Happening_Sheet": {
             "scheme": "t-event",
             "title": "Test events",
             "kind": "event",
             "levels": 3,
             "grouping": [],
-            "description_column": "Short description",
+            "description_column": "Note text",
         }
     },
     "landmine": {
-        "sheet": "LandMine",
+        "sheet": "DeviceList",
         "scheme": "t-mine",
         "title": "Test mines",
         "levels": 3,
         "leaf_kind": "item_model",
         "class_kind": "entity",
-        "facet_columns": ["Target class"],
+        "facet_columns": ["Aim group"],
         "attrs_columns": {},
-        "source_url_column": "Source URL",
-        "confidence_column": "Confidence",
+        "source_url_column": "Reference link",
+        "confidence_column": "Certainty",
     },
     "synonyms": {
-        "sheet": "Ark1",
+        "sheet": "SheetA",
         "scheme": "t-mine-synonyms",
         "title": "Test mine synonyms",
         "match_kind": "item_model",
-        "canonical": "canonical_mine",
-        "label": "synonym_or_abbreviation",
-        "type": "synonym_type",
-        "source_url": "source_url",
-        "confidence": "confidence",
+        "canonical": "main_device",
+        "label": "alt_name",
+        "type": "alt_kind",
+        "source_url": "ref_link",
+        "confidence": "certainty",
         "path_columns": {},
         "facet_columns": {},
     },
@@ -83,24 +83,24 @@ def _workbooks(
 ) -> Path:
     _save(
         directory / "Tree.xlsx",
-        "DATASET",
-        ["Level 1", "Level 2", "Level 3", "Short description"],
+        "Happening_Sheet",
+        ["Level 1", "Level 2", "Level 3", "Note text"],
         [["event", None, None, None], [None, event_leaf, None, "An incident."]],
     )
     _save(
         directory / "Mines.xlsx",
-        "LandMine",
-        ["Level 1", "Level 2", "Level 3", "Target class", "Source URL", "Confidence"],
+        "DeviceList",
+        ["Level 1", "Level 2", "Level 3", "Aim group", "Reference link", "Certainty"],
         [
-            ["LandMine", None, None, None, None, None],
+            ["DeviceList", None, None, None, None, None],
             [None, "AP Mine", None, None, None, None],
             [None, None, mine_leaf, "Personnel", "https://example.org/m", "high"],
         ],
     )
     _save(
         directory / "Synonyms.xlsx",
-        "Ark1",
-        ["canonical_mine", "synonym_or_abbreviation", "synonym_type", "source_url", "confidence"],
+        "SheetA",
+        ["main_device", "alt_name", "alt_kind", "ref_link", "certainty"],
         [[mine_leaf, label, "designation_variant", "https://example.org/s", "medium"] for label in synonyms],
     )
     return directory
@@ -149,12 +149,12 @@ def test_first_import_creates_schemes_concepts_labels_facets_definitions_and_bro
     assert [(r[0], r[2], r[5], r[6]) for r in dump["concept"]] == [
         ("t-event:event", "grouping", 1, "draft"),
         ("t-event:incident", "event", 2, "draft"),
-        ("t-mine:landmine", "entity", 1, "draft"),
-        ("t-mine:landmine|ap mine", "entity", 2, "draft"),
-        ("t-mine:landmine|ap mine|pmn 2 mine", "item_model", 3, "draft"),
+        ("t-mine:devicelist", "entity", 1, "draft"),
+        ("t-mine:devicelist|ap mine", "entity", 2, "draft"),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "item_model", 3, "draft"),
     ]
     assert (
-        "t-mine:landmine|ap mine|pmn 2 mine",
+        "t-mine:devicelist|ap mine|pmn 2 mine",
         "PMN2",
         "pmn2",
         LANG,
@@ -164,10 +164,10 @@ def test_first_import_creates_schemes_concepts_labels_facets_definitions_and_bro
     ) in dump["label"]
     assert dump["broader"] == [
         ("t-event:incident", "t-event:event"),
-        ("t-mine:landmine|ap mine", "t-mine:landmine"),
-        ("t-mine:landmine|ap mine|pmn 2 mine", "t-mine:landmine|ap mine"),
+        ("t-mine:devicelist|ap mine", "t-mine:devicelist"),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "t-mine:devicelist|ap mine"),
     ]
-    assert dump["facet"] == [("t-mine:landmine|ap mine|pmn 2 mine", "Target class", "Personnel")]
+    assert dump["facet"] == [("t-mine:devicelist|ap mine|pmn 2 mine", "Aim group", "Personnel")]
     assert dump["definition"] == [("t-event:incident", LANG, "An incident.")]
     assert counts["concepts_inserted"] == 5
 
@@ -190,7 +190,7 @@ def test_a_change_of_case_or_spacing_keeps_the_id_and_updates_the_label(ontology
 
     assert _rows(
         ontology_database, "SELECT id, pref_label_en, status FROM ontology.concept WHERE kind = 'item_model'"
-    ) == [("t-mine:landmine|ap mine|pmn 2 mine", "PMN-2  mine", "draft")]
+    ) == [("t-mine:devicelist|ap mine|pmn 2 mine", "PMN-2  mine", "draft")]
 
 
 def test_a_real_rename_gives_a_new_interim_id_and_deprecates_the_old_concept(
@@ -216,8 +216,8 @@ def test_a_concept_missing_from_the_next_workbook_is_deprecated_not_deleted(
     _import(ontology_database, _workbooks(tmp_path))
     _save(
         tmp_path / "Tree.xlsx",
-        "DATASET",
-        ["Level 1", "Level 2", "Level 3", "Short description"],
+        "Happening_Sheet",
+        ["Level 1", "Level 2", "Level 3", "Note text"],
         [["event", None, None, None]],
     )
 
@@ -245,13 +245,13 @@ def test_each_scheme_records_its_workbook_file_name_and_checksum(ontology_databa
     ]
 
 
-ALLOWLIST = [{"label": "PMN", "concept": "t-mine:landmine|ap mine|pmn 2 mine"}]
+ALLOWLIST = [{"label": "PMN", "concept": "t-mine:devicelist|ap mine|pmn 2 mine"}]
 LABEL_FLAGS = "SELECT concept_id, label, use_for_tagging FROM ontology.concept_label"
 
 
 DENYLIST = [
-    {"label": "PMN", "concept": "t-mine:landmine|ap mine|pmn 2 mine"},
-    {"label": "PMN2", "concept": "t-mine:landmine|ap mine|pmn 2 mine"},
+    {"label": "PMN", "concept": "t-mine:devicelist|ap mine|pmn 2 mine"},
+    {"label": "PMN2", "concept": "t-mine:devicelist|ap mine|pmn 2 mine"},
 ]
 
 
@@ -278,20 +278,20 @@ def test_tagging_follows_length_numeric_ambiguity_grouping_and_the_allowlist(
     assert flags == [
         ("t-event:AP Mine", "AP Mine", False),
         ("t-event:event", "event", False),
-        ("t-mine:landmine", "LandMine", True),
-        ("t-mine:landmine|ap mine", "AP Mine", False),
-        ("t-mine:landmine|ap mine|pmn 2 mine", "1234", False),
-        ("t-mine:landmine|ap mine|pmn 2 mine", "AP", False),
-        ("t-mine:landmine|ap mine|pmn 2 mine", "PMN", True),
-        ("t-mine:landmine|ap mine|pmn 2 mine", "PMN-2 Mine", True),
-        ("t-mine:landmine|ap mine|pmn 2 mine", "PMN2", True),
+        ("t-mine:devicelist", "DeviceList", True),
+        ("t-mine:devicelist|ap mine", "AP Mine", False),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "1234", False),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "AP", False),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "PMN", True),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "PMN-2 Mine", True),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "PMN2", True),
     ]
     assert sorted((e["concept_id"], e["label"], e["reason"]) for e in excluded) == [
         ("t-event:AP Mine", "AP Mine", "ambiguous"),
         ("t-event:event", "event", "grouping concept"),
-        ("t-mine:landmine|ap mine", "AP Mine", "ambiguous"),
-        ("t-mine:landmine|ap mine|pmn 2 mine", "1234", "purely numeric"),
-        ("t-mine:landmine|ap mine|pmn 2 mine", "AP", "shorter than 4 characters"),
+        ("t-mine:devicelist|ap mine", "AP Mine", "ambiguous"),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "1234", "purely numeric"),
+        ("t-mine:devicelist|ap mine|pmn 2 mine", "AP", "shorter than 4 characters"),
     ]
     assert (updated, issues) == (4, [])
 
@@ -318,7 +318,7 @@ def test_a_denylisted_label_stops_tagging_even_when_allowlisted_and_a_second_run
     updated, excluded, issues = _denied_tagging(ontology_database)
 
     flags = {(cid, label): flag for cid, label, flag in _rows(ontology_database, LABEL_FLAGS)}
-    pmn2 = "t-mine:landmine|ap mine|pmn 2 mine"
+    pmn2 = "t-mine:devicelist|ap mine|pmn 2 mine"
     assert (flags[(pmn2, "PMN")], flags[(pmn2, "PMN2")], flags[(pmn2, "PMN-2 Mine")]) == (False, False, True)
     assert sorted((e["label"], e["reason"]) for e in excluded if e["reason"] == "denylisted") == [
         ("PMN", "denylisted"),

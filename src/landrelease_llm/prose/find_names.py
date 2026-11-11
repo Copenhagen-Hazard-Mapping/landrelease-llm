@@ -5,10 +5,10 @@
 
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.prose.find_names)
 
-Reads `DOCUMENTS_DIR` and `MASK_NAMES_FILE` from `.env`, and the report's file name and the candidate
-patterns from `rules/masking.json`. Writes the candidates one per line; refuses if the names file already
-exists. Shows only the number of candidates and the file's path — never a name. The owner then opens the
-file, removes wrong entries and adds missing ones.
+Reads `DOCUMENTS_DIR` and `MASK_NAMES_FILE` from `.env`, and the report's file name and the candidate patterns from
+`masking.json` (private: `PRIVATE_RULES_DIR`). Writes the candidates one per line; refuses if the names file already
+exists. Shows only the number of candidates and the file's path — never a name. The owner then opens the file, removes
+wrong entries and adds missing ones.
 """
 
 import logging
