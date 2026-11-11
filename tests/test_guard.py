@@ -301,3 +301,13 @@ def test_host_port_and_database_must_be_explicit_so_pgport_and_pgdatabase_cannot
     monkeypatch.setenv("PGDATABASE", "elsewhere_test")
     with pytest.raises(GuardError, match=missing):
         check()
+
+
+def test_env_file_errors_name_the_file_not_its_directory(tmp_path: Path) -> None:
+    """M-18: these messages reach the page (`ui/app.py`, "Not started: …"); the directory would show the home path."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("DATABASE_URL=postgresql://u@db.example.org:5432/landrelease\n")
+    with pytest.raises(ConfigError) as excinfo:
+        database.read_env_file(env_file)
+    assert str(excinfo.value).startswith(".env holds DATABASE_URL")
+    assert str(tmp_path) not in str(excinfo.value)

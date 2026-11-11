@@ -99,9 +99,14 @@ def test_the_repository_configuration_binds_to_loopback_headless_without_usage_s
     and no developer menu or "Deploy" button; both option names and values as `streamlit config show` documents."""
     config = tomllib.loads((REPO / ".streamlit" / "config.toml").read_text())
     assert config == {
-        "server": {"address": "127.0.0.1", "headless": True, "fileWatcherType": "none"},
+        "server": {
+            "address": "127.0.0.1",
+            "headless": True,
+            "fileWatcherType": "none",
+            "allowedHosts": ["localhost", "127.0.0.1", "::1"],  # M-27: exactly the loopback names
+        },
         "browser": {"gatherUsageStats": False},
-        "client": {"toolbarMode": "minimal"},
+        "client": {"toolbarMode": "minimal", "showErrorDetails": "none"},  # M-04: no traceback in the browser
     }
     known = streamlit.config.get_config_options()
     assert all(f"{section}.{name}" in known for section, names in config.items() for name in names)

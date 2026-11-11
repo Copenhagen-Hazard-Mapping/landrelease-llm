@@ -100,3 +100,13 @@ def test_a_local_entry_without_its_timeouts_is_refused_on_loading() -> None:
     local = {k: v for k, v in _rules()["models"]["local"].items() if k != "timeouts_s"}
     with pytest.raises(ConfigError, match="incomplete or malformed \\(KeyError\\)"):
         models.model_choices(_rules(local=local), DEFAULTS)
+
+
+def test_a_base_url_refused_for_the_mistral_choice_is_named_without_its_userinfo(tmp_path: Path) -> None:
+    """M-18: the refusal is shown on the page; a `user:password@` in `LLM_BASE_URL` is not."""
+    environ = MISTRAL_ENV | {"LLM_BASE_URL": "http://fake-user:fake-pw@127.0.0.1:4000/v1"}
+    with pytest.raises(ConfigError) as excinfo:
+        models.mistral_settings(environ, tmp_path / ".env")
+    assert "'http://127.0.0.1:4000/v1'" in str(excinfo.value)
+    assert "fake-user" not in str(excinfo.value)
+    assert "fake-pw" not in str(excinfo.value)

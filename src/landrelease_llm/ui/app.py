@@ -23,7 +23,9 @@ warms it up under "Loading the local model …"; the warm-up blocks the page unt
 the model that answered.
 The answer is streamed; below it the retrieval used, the flags, the "not in the sources" state, the token counts and
 the numbered sources with their text, note markers as `(note n)` (`answer.display`). Question, answer and source
-text are shown with `dir="auto"`, so Arabic reads right to left. Every answer and every failed call is recorded.
+text are shown as plain text, never Markdown (D2, M-02: no image, no link, no markup from a model or a document),
+with `dir="auto"`, so Arabic reads right to left; a source's expander label is Markdown-escaped. Every answer and
+every failed call is recorded.
 
 The embedding model is loaded once per process (`st.cache_resource`), after `HF_HUB_OFFLINE` defaults to 1 (F3).
 Retrieval, prompt, model and record are `landrelease_llm.answer`'s, as for `ask --answer`; this page only shows them.
@@ -31,6 +33,7 @@ Retrieval, prompt, model and record are `landrelease_llm.answer`'s, as for `ask 
 
 import html
 import os
+import re
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -74,6 +77,7 @@ from landrelease_llm.database import ENV_FILE, ConfigError, GuardError, read_env
 from landrelease_llm.extraction.client import OllamaSettings
 from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.grade import pages_label
+from landrelease_llm.ui import serving
 
 TITLE = "LandRelease Assistant"
 SUBTITLE = "Answers only from the documents listed in the sidebar, each statement with its source."
@@ -84,6 +88,7 @@ TURNS = "turns"
 NOT_IN_SOURCES = "Not in the sources."
 LOADING = "Loading the local model …"
 CHOICE = "model"
+MARKDOWN_PUNCTUATION = re.compile(r"[!-/:-@\[-`{-~]")
 
 
 @dataclass(frozen=True)
@@ -134,15 +139,21 @@ def configuration(environ: Mapping[str, str]) -> Setup:
 
 
 def shown(text: str, direction: str = AUTO) -> str:
-    """Text as Markdown in a block of the given direction — `auto` follows its first strong character; HTML and `$`
-    taken literally, so neither a question nor an answer can add markup or mathematics."""
-    literal = html.escape(text, quote=False).replace("$", "\\$")
-    return f'<div dir="{direction}">\n\n{literal}\n\n</div>'
+    """Text as plain text, for `st.html` (D2, M-02): HTML escaped, no Markdown, so neither a question nor an answer
+    can add markup, an image or a link; line breaks kept, the page's own font, in a block of the given direction —
+    `auto` follows its first strong character."""
+    return f'<div dir="{direction}" style="{SOURCE_STYLE}">{html.escape(text, quote=False)}</div>'
 
 
 def literal(text: str) -> str:
     """Source text as stored, for `st.html`: no Markdown (`1)` stays `1)`), line breaks kept, the page's own font."""
-    return f'<div dir="auto" style="{SOURCE_STYLE}">{html.escape(text, quote=False)}</div>'
+    return shown(text)
+
+
+def markdown_escaped(text: str) -> str:
+    """`text` with every ASCII punctuation character backslash-escaped, for a label Streamlit reads as Markdown (an
+    expander's): no image, link, emphasis, colour or icon directive can come from it (M-02)."""
+    return MARKDOWN_PUNCTUATION.sub(r"\\\g<0>", text)
 
 
 def answer_direction(rules: Mapping[str, Any], lang: str) -> str:
@@ -163,9 +174,10 @@ def _html_list(items: Sequence[str]) -> str:
 
 
 def source_label(source: Source) -> str:
+    """The expander label of a source; its title and headings come from the document, so it is escaped (M-02)."""
     view = source.view
     headings = " > ".join(view.heading_path) or NO_HEADING
-    return f"[{source.n}] {view.title} · {headings} · {pages_label(view)}"
+    return markdown_escaped(f"[{source.n}] {view.title} · {headings} · {pages_label(view)}")
 
 
 @st.cache_resource(show_spinner="Loading the embedding model …")
@@ -229,7 +241,7 @@ def _ready(setup: Setup, key: str, environ: Mapping[str, str]) -> Ready:
 
 
 def _show_text(text: str, direction: str = AUTO) -> None:
-    st.markdown(shown(text, direction), unsafe_allow_html=True)
+    st.html(shown(text, direction))
 
 
 def _show_answer(answered: Answered, record_id: int) -> None:
@@ -277,7 +289,7 @@ def _stream(conn: psycopg.Connection, prepared: Prepared, ready: Ready, context:
     try:
         for piece in stream:
             text += piece
-            placeholder.markdown(shown(text, direction), unsafe_allow_html=True)
+            placeholder.html(shown(text, direction))
     except ChatError as error:
         if isinstance(error, LocalReplyRefused):
             placeholder.empty()
@@ -339,6 +351,10 @@ def main() -> None:
     st.set_page_config(page_title=TITLE)
     st.title(TITLE)
     st.markdown(SUBTITLE)
+    refused = serving.refusal(st.get_option)
+    if refused is not None:
+        st.error(f"Not started: {refused}")
+        st.stop()
     try:
         setup = configuration(os.environ)
     except (ConfigError, GuardError) as error:

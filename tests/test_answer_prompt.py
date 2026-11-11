@@ -195,3 +195,10 @@ def test_the_fixed_sentence_with_more_text_is_not_the_state() -> None:
 def test_an_answer_cut_by_the_token_limit_is_flagged_with_its_other_flags() -> None:
     assessment = prompt.assess(_reply("Cancellation [4] is", finish="length"), 2, NOT_IN_SOURCES)
     assert assessment.flags == ("citation_outside_set", "truncated")
+
+
+def test_a_citation_too_long_to_read_as_a_number_is_skipped_and_the_others_are_kept() -> None:
+    """M-18: `int()` refuses more than 4,300 digits; such a number is no source number."""
+    long = "1" * 5000
+    assert prompt.cited_numbers(f"See [{long}] and [2].") == (2,)
+    assert prompt.assess(_reply(f"See [{long}]."), 2, NOT_IN_SOURCES).flags == ("no_citation",)

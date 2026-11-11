@@ -36,7 +36,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -130,12 +130,22 @@ def refuse_keys_in(env_file: Path, values: Mapping[str, str]) -> None:
     """A key variable among the values read from `env_file` is refused."""
     found = sorted(KEY_VARIABLES & values.keys())
     if found:
-        raise ConfigError(f"{env_file} holds {found[0]}; remove it — the key is exported in the shell, never in a file")
+        raise ConfigError(
+            f"{env_file.name} holds {found[0]}; remove it — the key is exported in the shell, never in a file"
+        )
 
 
 def _setting(key: str, environ: Mapping[str, str], values: Mapping[str, str]) -> str | None:
     """The process environment's value, else `.env`'s."""
     return environ.get(key) or values.get(key)
+
+
+def without_userinfo(url: str) -> str:
+    """`url` without a `user:password@` part, for a message (M-18); unchanged when it has none."""
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[1]))
 
 
 def _provider(base_url: str) -> Provider:
@@ -145,7 +155,7 @@ def _provider(base_url: str) -> Provider:
         known = ", ".join(f"'{host}'" for host in sorted(PROVIDERS))
         raise ConfigError(f"{BASE_URL_KEY} host '{parts.hostname}' is not a known provider; the known hosts: {known}")
     if provider.external and parts.scheme != "https":
-        raise ConfigError(f"{BASE_URL_KEY} '{base_url}' is an external provider; use https")
+        raise ConfigError(f"{BASE_URL_KEY} '{without_userinfo(base_url)}' is an external provider; use https")
     return provider
 
 

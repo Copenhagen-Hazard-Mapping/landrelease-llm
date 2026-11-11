@@ -156,7 +156,8 @@ def test_a_key_in_dotenv_is_refused_naming_the_file_never_the_value(tmp_path: Pa
     env_file.write_text(f"MISTRAL_API_KEY={FAKE_KEY}\n")
     with pytest.raises(ConfigError) as excinfo:
         ChatSettings.from_environment(_environ(), env_file)
-    assert str(env_file) in str(excinfo.value)
+    assert env_file.name in str(excinfo.value)
+    assert str(env_file.parent) not in str(excinfo.value)  # M-18: the file name only, never the home directory
     assert "MISTRAL_API_KEY" in str(excinfo.value)
     assert FAKE_KEY not in str(excinfo.value)
 
@@ -565,3 +566,12 @@ def test_proxy_variables_apply_to_the_mistral_api_only(
         assert (model._client._transport_for_url(url) is not model._client._transport) is proxied
     finally:
         model.close()
+
+
+def test_an_external_base_url_without_https_is_refused_without_its_userinfo(tmp_path: Path) -> None:
+    """M-18: `LLM_BASE_URL` could carry `user:password@`; the message names the URL without it."""
+    with pytest.raises(ConfigError) as excinfo:
+        _settings(tmp_path, LLM_BASE_URL="http://fake-user:fake-pw@api.mistral.ai/v1")
+    assert "http://api.mistral.ai/v1" in str(excinfo.value)
+    assert "fake-user" not in str(excinfo.value)
+    assert "fake-pw" not in str(excinfo.value)

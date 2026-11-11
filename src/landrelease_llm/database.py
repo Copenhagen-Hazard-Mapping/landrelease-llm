@@ -158,12 +158,13 @@ def read_env_file(path: Path | None = None) -> dict[str, str]:
     path = ENV_FILE if path is None else path
     values = dotenv_values(path)
     if PRODUCTION_URL_KEY in values:
-        raise ConfigError(f"{path} holds {PRODUCTION_URL_KEY}; remove it — it is set only in the owner's shell")
+        raise ConfigError(f"{path.name} holds {PRODUCTION_URL_KEY}; remove it — it is set only in the owner's shell")
     for key, value in values.items():
         merged = _KEY_INSIDE.search(value or "")
         if merged:
             raise ConfigError(
-                f"{path}: the value of {key} holds another key, {merged.group(1)}; a line break is missing before it"
+                f"{path.name}: the value of {key} holds another key, {merged.group(1)}; "
+                "a line break is missing before it"
             )
     return {key: value for key, value in values.items() if value is not None}
 

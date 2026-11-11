@@ -109,11 +109,16 @@ def build_messages(question: str, lang: str, sources: Sequence[Source], rules: M
 
 
 def cited_numbers(text: str) -> tuple[int, ...]:
-    """Every source number cited, in order of first appearance."""
+    """Every source number cited, in order of first appearance. A number `int()` cannot read (more than 4,300
+    digits) is no source number and is skipped (M-18); an answer citing only such numbers is flagged as without
+    citation."""
     found: dict[int, None] = {}
     for match in CITATION.finditer(text):
         for number in CITATION_SEPARATOR.split(match.group(1)):
-            found[int(number)] = None
+            try:
+                found[int(number)] = None
+            except ValueError:
+                continue
     return tuple(found)
 
 

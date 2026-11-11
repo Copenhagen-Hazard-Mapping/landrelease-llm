@@ -258,13 +258,13 @@ def test_a_question_is_answered_and_shown_with_its_sources_below_and_recorded(st
     page = _ask(_page(), "What is cancellation?")
     assert page.exception == []
     assert stack.prepared == [("What is cancellation?", "en", [])]
-    markdown = _markdown(page)
-    assert app.shown("What is cancellation?") in markdown
-    assert app.shown("Cancellation applies [1].") in markdown
-    assert [expander.label for expander in page.expander] == [
-        "[1] Title p1 · A > B · pages 4–5",
-        "[2] Title p2 · no heading · pages unknown",
-        "[3] Title p3 · 11.1 · page 9",
+    bodies = _html(page)
+    assert app.shown("What is cancellation?") in bodies
+    assert app.shown("Cancellation applies [1].") in bodies
+    assert [expander.label for expander in page.expander] == [  # Markdown escaped in the labels (M-02)
+        "\\[1\\] Title p1 · A \\> B · pages 4–5",
+        "\\[2\\] Title p2 · no heading · pages unknown",
+        "\\[3\\] Title p3 · 11\\.1 · page 9",
     ]
     assert page.caption[0].value == "Retrieval: RRF over BM25 and dense"
     assert page.caption[1].value == "Tokens: prompt 0, completion 0 · recorded as answer 31"
@@ -294,7 +294,8 @@ def test_an_arabic_question_is_searched_dense_only_and_shown_with_its_direction_
     page = _ask(page, "ما هو الإلغاء؟")
     assert stack.prepared == [("ما هو الإلغاء؟", "ar", [])]
     assert page.info[0].value == "Retrieval: dense only — the corpus holds no chunks in the question's language"
-    assert '<div dir="auto">\n\nما هو الإلغاء؟\n\n</div>' in _markdown(page)
+    assert app.shown("ما هو الإلغاء؟") in _html(page)
+    assert app.shown("ما هو الإلغاء؟").startswith('<div dir="auto" ')
 
 
 def test_an_arabic_answer_is_shown_right_to_left_as_a_whole_and_an_english_one_by_its_text(stack: Stack) -> None:
@@ -302,10 +303,10 @@ def test_an_arabic_answer_is_shown_right_to_left_as_a_whole_and_an_english_one_b
     stack.model = FakeChatModel(["- الإلغاء [1]"])
     page = _page()
     page.sidebar.selectbox[0].set_value("ar").run()
-    assert '<div dir="rtl">\n\n- الإلغاء [1]\n\n</div>' in _markdown(_ask(page, "ما هو الإلغاء؟"))
+    assert app.shown("- الإلغاء [1]", "rtl") in _html(_ask(page, "ما هو الإلغاء؟"))
     stack.model = FakeChatModel(["- Cancellation [1]"])
     st.cache_resource.clear()  # the page keeps one chat model per process
-    assert '<div dir="auto">\n\n- Cancellation [1]\n\n</div>' in _markdown(_ask(_page(), "What is it?"))
+    assert app.shown("- Cancellation [1]") in _html(_ask(_page(), "What is it?"))
 
 
 def test_the_document_types_chosen_go_to_retrieval_and_to_the_record(stack: Stack) -> None:
@@ -362,7 +363,7 @@ def test_earlier_questions_stay_on_the_page_and_the_embedding_model_loads_once(s
     assert page.exception == []
     assert [entry[0] for entry in stack.prepared] == ["What is cancellation?", "Who is a victim?"]
     assert [message.name for message in page.chat_message] == ["user", "assistant", "user", "assistant"]
-    assert app.shown("What is cancellation?") in _markdown(page)
+    assert app.shown("What is cancellation?") in _html(page)
     assert stack.loads == 1
 
 
@@ -427,7 +428,7 @@ def test_a_question_to_gemma_is_sent_public_and_internal_documents_and_recorded_
     _committed_default(monkeypatch)
     page = _ask(_page(), "What is cancellation?")
     assert page.exception == []
-    assert app.shown("Gemma answers [1].") in _markdown(page)
+    assert app.shown("Gemma answers [1].") in _html(page)
     assert (stack.providers, stack.sent_allowed) == (["local"], [["public", "internal"]])
     assert (len(stack.local.sent), stack.model.sent) == (1, [])
     kind, context, answered, _ = stack.recorded[0]
@@ -553,7 +554,7 @@ def test_a_refused_local_reply_is_taken_off_the_page_and_recorded_as_a_failed_ca
     _committed_default(monkeypatch)
     stack.local.stream_error = error
     page = _ask(_page(), "One?")
-    assert app.shown("Gemma answers [1].") not in _markdown(page)
+    assert app.shown("Gemma answers [1].") not in _html(page)
     assert page.error[0].value == f"Failed: {type(error).__name__} — {error} · recorded as failed call 32"
     assert [(entry[0], entry[2]) for entry in stack.recorded] == [("failure", type(error).__name__)]
     assert _model_captions(page) == ["Model: Gemma 4 26B A4B (local)"]
@@ -563,9 +564,42 @@ def test_a_refused_local_reply_is_taken_off_the_page_and_recorded_as_a_failed_ca
 
 
 def test_shown_text_is_taken_literally_and_its_direction_follows_its_text() -> None:
+    """D2 (M-02): plain text in an HTML block, not Markdown; `$` needs no escape, since nothing renders mathematics."""
+    style = app.SOURCE_STYLE
     assert app.shown("a <script>x</script> & $5 or $6") == (
-        '<div dir="auto">\n\na &lt;script&gt;x&lt;/script&gt; &amp; \\$5 or \\$6\n\n</div>'
+        f'<div dir="auto" style="{style}">a &lt;script&gt;x&lt;/script&gt; &amp; $5 or $6</div>'
     )
+    assert app.shown("x", "rtl") == f'<div dir="rtl" style="{style}">x</div>'
+
+
+IMAGE = "![a](https://example.invalid/x)"
+LINK = "[a](https://example.invalid)"
+
+
+@pytest.mark.parametrize("reply", [IMAGE, LINK, f"See {IMAGE} and {LINK}."])
+def test_an_answer_with_a_markdown_image_or_link_is_shown_as_plain_text_both_streamed_and_again(
+    stack: Stack, reply: str
+) -> None:
+    """M-02: neither the streamed answer nor the turn shown again on the next run is Markdown, so no image loads and
+    no link is made."""
+    stack.model = FakeChatModel([reply])
+    page = _ask(_page(), "What is cancellation?")
+    again = page.run()
+    for shown_page in (page, again):
+        assert app.shown(reply) in _html(shown_page)
+        assert not [text for text in _markdown(shown_page) if "example.invalid" in text]
+        assert shown_page.get("imgs") == []
+
+
+def test_a_source_title_or_heading_with_markdown_is_escaped_in_its_expander_label() -> None:
+    """M-02: an expander label is Markdown (images included); a title or heading from a document is not."""
+    source = Source(1, 0.1, ChunkView(9, IMAGE, (LINK, "**b**"), 1, 1, "text"), "public")
+    label = app.source_label(source)
+    assert label == (
+        "\\[1\\] \\!\\[a\\]\\(https\\:\\/\\/example\\.invalid\\/x\\) · "
+        "\\[a\\]\\(https\\:\\/\\/example\\.invalid\\) \\> \\*\\*b\\*\\* · page 1"
+    )
+    assert app.markdown_escaped("Arabic: \u0627 \u2013 1") == "Arabic\\: \u0627 \u2013 1"  # only ASCII is escaped
 
 
 def test_streamlit_started_from_the_repository_binds_to_loopback_headless_without_usage_statistics() -> None:

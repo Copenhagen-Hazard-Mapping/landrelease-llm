@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from landrelease_llm.answer.llm import LOCAL, MISTRAL, ChatSettings, Provider
+from landrelease_llm.answer.llm import LOCAL, MISTRAL, ChatSettings, Provider, without_userinfo
 from landrelease_llm.answer.ollama import keep_alive_s, ollama_settings
 from landrelease_llm.database import ConfigError
 
@@ -91,5 +91,6 @@ def mistral_settings(environ: Mapping[str, str], env_file: Path | None = None) -
     is the Mistral API (R3)."""
     settings = ChatSettings.from_environment(environ, env_file)
     if settings.provider != MISTRAL:
-        raise ConfigError(f"LLM_BASE_URL '{settings.base_url}' is not the Mistral API; the Mistral choice uses only it")
+        shown = without_userinfo(settings.base_url)
+        raise ConfigError(f"LLM_BASE_URL '{shown}' is not the Mistral API; the Mistral choice uses only it")
     return settings

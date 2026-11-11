@@ -7,6 +7,9 @@ headless = true
 # No file watcher (owner, 2026-10-12): neither the demo nor the server reloads code, and its scan of
 # transformers filled the terminal with tracebacks.
 fileWatcherType = "none"
+# DNS rebinding (M-27): only these Host headers are accepted on the websocket (ports are ignored). Streamlit's default,
+# an empty list, accepts any. The page refuses to start unless this names loopback hosts only (ui/serving.py).
+allowedHosts = ["localhost", "127.0.0.1", "::1"]
 
 [browser]
 gatherUsageStats = false
@@ -14,3 +17,5 @@ gatherUsageStats = false
 [client]
 # No "Deploy" button and no developer menu (owner, 2026-10-12).
 toolbarMode = "minimal"
+# No traceback in the browser (M-04): an uncaught error shows a generic message only.
+showErrorDetails = "none"
