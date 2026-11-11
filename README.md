@@ -36,7 +36,7 @@ This README is for the person who sets up and runs the pipeline.
 - **Python 3.14.** `.python-version` names it. `pyproject.toml` allows Python 3.11 or later, but the tests have run on
   3.14 only.
 - **uv**, for the install.
-- **Docker**, for the database container. The image is built from `deploy/db/Dockerfile`: PostgreSQL 18 with
+- **Docker**, for the database container. The image is built from `docker/testdb/Dockerfile`: PostgreSQL 18 with
   PostGIS 3.6, pgvector (tested with 0.8.6) and pg_textsearch (tested with 1.4.0).
 - **The source documents**, in a directory outside the repository, for example `/path/to/sources`. The repository
   holds no documents. The files are named in `src/landrelease_llm/prose/rules/documents.json`.
@@ -167,18 +167,15 @@ echo "${MISTRAL_API_KEY:-not set}"
 
 It prints `not set`.
 
-On the server the key will come from a root-owned `EnvironmentFile` with mode 600, read by the systemd unit of the
-interface. That is planned for the deployment step.
-
 ## Database
 
 ### The local container
 
-One container holds the test databases and the development database. It is built from `deploy/db/`. It listens on
+One container holds the test databases and the development database. It is built from `docker/testdb/`. It listens on
 `127.0.0.1:5433`, and keeps its data in a named volume:
 
 ```bash
-cd deploy/db
+cd docker/testdb
 docker build --platform linux/amd64 -t landrelease-llm-testdb:18-3.6 .
 docker run -d --platform linux/amd64 --name landrelease-llm-testdb \
   -p 127.0.0.1:5433:5432 \
@@ -216,38 +213,9 @@ Bring the development database to the newest revision:
 
 The second command prints `0006 (head)`.
 
-Revision 0006 adds schema `extraction`, the record extraction's runs and records. It is applied to the development
-database only; the server stays at 0005 until the owner applies 0006 there after Gate 1.
+Revision 0006 adds schema `extraction`, the record extraction's runs and records.
 
 Without `-x target=dev`, Alembic connects to the test database (`TEST_DATABASE_URL`), which must exist.
-
-### Production on the server
-
-On the server, the database runs from `deploy/db/docker-compose.yml`. It has its own `.env` there, with
-`POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`, and it listens on `127.0.0.1:5432` only:
-
-```bash
-cd deploy/db
-sudo docker compose up -d
-```
-
-From a workstation, reach it through an SSH tunnel. Local port 15432 avoids a local PostgreSQL on 5432:
-
-```bash
-ssh -N -o ServerAliveInterval=30 -L 127.0.0.1:15432:127.0.0.1:5432 <user>@<server>
-```
-
-In a second terminal, set the URL and the password for this shell only. Neither is written to a file; `DATABASE_URL`
-is never written to `.env`. The URL carries no password. The password is read from the running database container on
-the server, so it is never typed:
-
-```bash
-export DATABASE_URL='postgresql://<db-user>@127.0.0.1:15432/<database>'
-export PGPASSWORD="$(ssh <user>@<server> 'docker exec REMOVED printenv POSTGRES_PASSWORD')"
-.venv/bin/python -m alembic -x target=production current
-```
-
-It prints the production revision. Afterwards, run `unset DATABASE_URL PGPASSWORD` and close the tunnel.
 
 ### Backup before every ingestion
 
@@ -576,15 +544,6 @@ model has its own refusal, so the other model still answers:
 - **Mistral** is refused without the key, without `LLM_MODEL`, or when `LLM_BASE_URL` is not the Mistral API.
 - **Gemma** is refused when Ollama is not reachable, or when the model is missing or has another digest.
 
-When the interface runs on another machine, reach it through an SSH tunnel from your workstation:
-
-```bash
-ssh -N -L 127.0.0.1:8501:127.0.0.1:8501 <user>@<server>
-```
-
-Then open `http://127.0.0.1:8501` on the workstation. Running the interface on the server is planned for the
-deployment step.
-
 To switch the Mistral model, change `LLM_MODEL` in `.env`, for example to the fallback `mistral-large-2512`, then
 stop the script (Ctrl-C) and start it again. The Mistral choice then names that model, for example
 "Mistral mistral-large-2512 (API)"; it reads "Mistral Large 4 (API)" only for `mistral-large-4-0`.
@@ -813,12 +772,11 @@ src/landrelease_llm/
 scripts/
   run_app.sh          starts the two-page app
   run_ui.sh           starts the Ask page alone
-  check_*.py          read-only checks after an import or ingestion, and of production
+  check_*.py          read-only checks after an import or ingestion
 tests/                pytest; tests marked `db` need the local container
 docs/extraction.md    the record extraction
-deploy/db/            Docker image and compose file for the database
+docker/testdb/        Docker image for the local test container
   Dockerfile          PostGIS 18-3.6 + pgvector + pg_textsearch
-  docker-compose.yml  the server's database, on 127.0.0.1:5432
   initdb/             scripts run once on an empty data volume
 db/
   rag_schema.sql      schemas `rag` and `ontology`; the baseline of revision 0001
@@ -847,8 +805,7 @@ read source data from paths outside the repository.
 - The extraction sends nothing to an external service: its client refuses a base URL that is not loopback. Its
   outputs hold quotes from the records, so they stay outside the repository; `EXTRACT_OUTPUT_DIR` is refused inside
   it.
-- The names file for `[PERSON-n]` (`MASK_NAMES_FILE`) stays outside the repository. It reaches the server by `scp`
-  only.
+- The names file for `[PERSON-n]` (`MASK_NAMES_FILE`) stays outside the repository.
 - Question and evaluation files (`EVAL_QUESTIONS_FILE`) stay outside the repository.
 
 ## Authors and license

@@ -3,10 +3,9 @@
 
 """Creating and dropping the test database in the owner's local test container.
 
-Used by the test setup and by `scripts/check_production_baseline.py`. The admin connection, to
-`landrelease_llm_admin_test`, receives only CREATE DATABASE and DROP DATABASE IF EXISTS … WITH
-(FORCE). Both URLs are guarded before a connection is opened. Nothing here starts, stops or
-rebuilds the container.
+Used by the test setup and by the owner's production baseline check, kept outside the repository. The admin
+connection, to `landrelease_llm_admin_test`, receives only CREATE DATABASE and DROP DATABASE IF EXISTS … WITH
+(FORCE). Both URLs are guarded before a connection is opened. Nothing here starts, stops or rebuilds the container.
 """
 
 import logging

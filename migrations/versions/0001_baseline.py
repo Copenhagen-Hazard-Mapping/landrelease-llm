@@ -3,7 +3,6 @@
 
 """Baseline: schemas rag and ontology as db/rag_schema.sql creates them.
 
-Production already has this state and is stamped at 0001 by the owner, never upgraded to it.
 The upgrade runs the file as it stands, after checking it against the pinned checksum. The
 downgrade refuses to run on anything but the local test container: it is for tests only.
 

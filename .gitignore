@@ -39,7 +39,7 @@ models/
 *.ckpt
 *.gguf
 *.h5
-!deploy/db/initdb/*.sql
+!docker/testdb/initdb/*.sql
 
 # Feature specs — local working material, never published.
 specs/
