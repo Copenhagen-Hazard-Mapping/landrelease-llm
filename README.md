@@ -663,6 +663,9 @@ Lint and format checks:
 
 ## Known limitations
 
+The operating assumptions and the known security limitations are in [`SECURITY.md`](SECURITY.md), with how to report a
+vulnerability.
+
 - **Temperature 0 is not fully deterministic at Mistral.** The same question can give different text on a second run.
   The recorded answer text is the record.
 - **`mistral-large-4-0` can mix languages in Arabic answers.**
@@ -794,6 +797,10 @@ This repository contains code and configuration only. Documents, CHM's ontology 
 database dumps, credentials and model weights are never committed (see `.gitignore`). The repository's own
 vocabulary definitions (`src/landrelease_llm/ontology/rules/vocabularies.json`) are part of the code. Import scripts
 read source data from paths outside the repository.
+
+Keep internal data outside the repository, in a folder next to it, for example `../private_data/`: the documents, the
+workbooks, the private rules folder, the names file, the question set and every output. The code refuses the
+private rules folder, the names file, the outputs, the reports and the question set inside the repository.
 
 - Each model has its own allowlist of sensitivities, in `rules/answer.json`: Gemma, the local model, public and
   internal; Mistral, the API, public only. Only chunks with sensitivity `public` go to an external provider. The

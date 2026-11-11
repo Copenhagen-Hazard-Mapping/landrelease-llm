@@ -210,7 +210,7 @@ def _hyphen_join(
     The result ends where `next_line`'s first word starts, so `next_line` is appended unchanged. Only
     a line ending in exactly one hyphen directly after a letter or an apostrophe word is joined: a double
     hyphen (a dash) or a hyphen after a space or a digit never is. A capitalised continuation keeps the
-    hyphen (`Iran-` + `PLACE` → `Iran-PLACE`, owner, 2026-09-30).
+    hyphen (`Yedland-` + `Zedland` → `Yedland-Zedland`, owner, 2026-09-30).
     """
     found = _hyphen_word(text, start)
     if found is None:

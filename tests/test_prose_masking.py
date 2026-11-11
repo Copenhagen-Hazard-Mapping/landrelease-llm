@@ -25,8 +25,8 @@ PATTERNS = [
     r"\b([A-Z][a-z'’\-]+(?:\s+[A-Z][a-z'’\-]+){1,3}),?\s+(?:aged\s+)?\d{1,2}(?:\s+years(?:\s+old)?)?,?\s+from\b"
 ]
 REPORT = (
-    "Karim Aziz, 25, from PLACE stepped on a mine. Leyla Omar, aged 9, from PLACE lost a leg. "
-    "Karim Aziz later spoke to us; Karim said the field was unmarked. REMOVED, 1992, from PLACE."
+    "Karim Aziz, 25, from Zedbrook stepped on a mine. Leyla Omar, aged 9, from Zedcombe lost a leg. "
+    "Karim Aziz later spoke to us; Karim said the field was unmarked. REMOVED, 1992, from Zedmoor."
 )
 
 
@@ -36,6 +36,21 @@ def test_the_names_file_comes_from_env_or_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ConfigError) as excinfo:
         names_file({})
     assert "MASK_NAMES_FILE" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("inside", ["names.txt", "tests/names.txt", "src/../names.txt"])
+def test_a_names_file_inside_the_repository_is_refused_naming_the_key_not_the_path(
+    inside: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As `PRIVATE_RULES_DIR` (owner, 2026-11-11): the names file stays outside the repository."""
+    repo = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(repo)
+    for value in (inside, str(repo / inside)):
+        with pytest.raises(ConfigError) as excinfo:
+            names_file({"MASK_NAMES_FILE": value})
+        message = str(excinfo.value)
+        assert message == "MASK_NAMES_FILE lies inside the repository; the names file stays outside it"
+        assert str(repo) not in message and "names.txt" not in message
 
 
 def test_the_finder_takes_names_from_the_reports_regular_patterns_in_order_of_first_appearance() -> None:
@@ -79,8 +94,8 @@ def test_masking_gives_each_person_one_stable_token_by_first_appearance() -> Non
     masked, spans = mask(REPORT, [["Leyla Omar"], ["Karim Aziz", "Karim"]])
 
     assert masked == (
-        "[PERSON-1], 25, from PLACE stepped on a mine. [PERSON-2], aged 9, from PLACE lost a leg. "
-        "[PERSON-1] later spoke to us; [PERSON-1] said the field was unmarked. REMOVED, 1992, from PLACE."
+        "[PERSON-1], 25, from Zedbrook stepped on a mine. [PERSON-2], aged 9, from Zedcombe lost a leg. "
+        "[PERSON-1] later spoke to us; [PERSON-1] said the field was unmarked. REMOVED, 1992, from Zedmoor."
     )
     assert [(REPORT[s:e], token) for s, e, token in spans] == [
         ("Karim Aziz", "[PERSON-1]"),
@@ -103,7 +118,7 @@ def test_a_chunk_is_masked_from_its_source_span_and_holds_no_name() -> None:
 
     content = masked_content(REPORT, spans, start, end)
 
-    assert content == "[PERSON-2], aged 9, from PLACE lost a leg. [PERSON-1] later spoke to us; [PERSON-1] said "
+    assert content == "[PERSON-2], aged 9, from Zedcombe lost a leg. [PERSON-1] later spoke to us; [PERSON-1] said "
     assert all(name not in content for name in ("Karim", "Leyla", "Aziz", "Omar"))
 
 

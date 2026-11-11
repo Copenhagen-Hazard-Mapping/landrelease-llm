@@ -22,6 +22,11 @@ Every idea taken from a paper is recorded here: the paper, the idea, and where i
   are in `src/landrelease_llm/retrieval/rules/retrieval.json`. Written independently from the paper's
   formula.
 
+### Read, no idea used
+
+- **arXiv:2509.15098** (TextMineX): read as background; no idea from it is used in this repository, and nothing from
+  its code (see the clean room above).
+
 ## Rules taken from the owner's review of the source documents
 
 Some rules files hold decisions the owner made by reading the source documents. Each is recorded here: the file, what
@@ -74,10 +79,32 @@ Each read from the installed package's metadata; added in the Gate 1 phase that 
 
 ## Data the code was built and evaluated on
 
-### AOAV explosive-violence records, PLACE
+### AOAV explosive-violence records
 
 - **Attribution:** "Source: Action on Armed Violence (AOAV), explosive violence data".
-- **Terms:** AOAV's terms of use are to be confirmed by CHM. Until they are, the data is for internal use only:
-  nothing derived from AOAV is published.
+- **Terms:** AOAV's terms of use are to be confirmed by CHM. Until they are, the data and the outputs derived from it
+  are for internal use only. The repository holds no AOAV record and no rule derived from the records: the field
+  mapping, the mine stratum's rule and the province aliases are in the private rules folder (`PRIVATE_RULES_DIR`).
+  The tests and the docs name AOAV's field names and three of its category labels, to describe the format the reader
+  expects.
 - **Used for:** the record extraction ([`docs/extraction.md`](docs/extraction.md)) and the layers handed over to
   LandRelease, whose points are town centroids, never incident locations.
+
+## Third-party documents
+
+- This repository ships no third-party documents. Each operator ingests documents of their own and records each
+  document's terms of use (`data_terms`), with its sensitivity, in their own private documents list (`documents.json`
+  in the private rules folder; its schema is in `private_rules.example/`).
+- Only documents whose terms are public may be sent to an external API. Mark only those `public`: the code sends no
+  other document to an external provider (see the README's data policy).
+
+### Headings and terms from the owner's documents in the tests
+
+The tests of the reader, the chunker, the stores and the tagging use short strings from two of the owner's documents,
+as the structure the code must recognise:
+
+- **Section headings** of the REMOVED report "REMOVED". Source: REMOVED.
+- **Glossary headwords**, multi-word terms of IMAS 04.10, Glossary of mine action terms, definitions and
+  abbreviations (Edition 2, Amendment 13). Source: the International Mine Action Standards.
+
+Place names in that test text are replaced with invented ones.

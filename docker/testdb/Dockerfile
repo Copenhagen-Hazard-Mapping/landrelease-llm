@@ -1,3 +1,6 @@
+# Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 FROM postgis/postgis:18-3.6
 
 ARG PGTS_VERSION=v1.4.0

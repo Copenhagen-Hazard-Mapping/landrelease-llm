@@ -215,8 +215,9 @@ def require_dev_url(env: Mapping[str, str]) -> str:
 
 
 def require_ui_url(env: Mapping[str, str]) -> str:
-    """Return `UI_DATABASE_URL` from `.env` — the interface's own connection, as its read-only role (Q7) — guarded by
-    the local guard; refuse if it is absent."""
+    """Return `UI_DATABASE_URL` from `.env`, the interface's own connection, guarded by the local guard; refuse if it
+    is absent. In the documented setup it uses the same database user as `DEV_DATABASE_URL`: no read-only role exists
+    yet (`SECURITY.md`, known limitations)."""
     url = env.get(UI_URL_KEY)
     if not url:
         raise ConfigError(f"{UI_URL_KEY} is not set in .env; see .env.example")

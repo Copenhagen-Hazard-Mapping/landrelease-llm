@@ -28,7 +28,7 @@ def test_every_hyphen_decision_goes_into_one_json_file_per_ingestion(tmp_path: P
     decisions = {
         "report.pdf": [
             HyphenDecision(8, "man's", "land", "hyphen kept", "man's-land"),
-            HyphenDecision(43, "Iran", "PLACE", "capitalised continuation", "Iran-PLACE"),
+            HyphenDecision(43, "Yedland", "Zedland", "capitalised continuation", "Yedland-Zedland"),
         ],
         "glossary.pdf": [HyphenDecision(25, "under", "writing", "joined-words list", "underwriting")],
     }
@@ -39,7 +39,7 @@ def test_every_hyphen_decision_goes_into_one_json_file_per_ingestion(tmp_path: P
     assert json.loads(path.read_text(encoding="utf-8")) == {
         "report.pdf": [
             {"page": 8, "word": "man's-land", "rule": "hyphen kept", "result": "man's-land"},
-            {"page": 43, "word": "Iran-PLACE", "rule": "capitalised continuation", "result": "Iran-PLACE"},
+            {"page": 43, "word": "Yedland-Zedland", "rule": "capitalised continuation", "result": "Yedland-Zedland"},
         ],
         "glossary.pdf": [{"page": 25, "word": "under-writing", "rule": "joined-words list", "result": "underwriting"}],
     }

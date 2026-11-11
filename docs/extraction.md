@@ -11,13 +11,15 @@ Each value comes with a confidence. A field is left unresolved, with a reason, w
 answer.
 
 The model is Gemma 4 26B A4B, run locally with Ollama. No extraction text goes to an external service. The Gate 1
-dataset is the Action on Armed Violence (AOAV) explosive-violence records for PLACE. Each run is evaluated against
+dataset is the Action on Armed Violence (AOAV) explosive-violence records for one country. Each run is evaluated against
 AOAV's own coding, translated through a crosswalk where needed. That coding is a reference, not ground truth.
 
 **Terms of the AOAV data.** Attribution: "Source: Action on Armed Violence (AOAV), explosive violence data". AOAV's
-terms of use are to be confirmed by CHM. Until they are, the data and everything derived from it are for internal use
-only: nothing derived from AOAV is published. The layers handed over to LandRelease place each record at its town, so
-their points are town centroids, never incident locations.
+terms of use are to be confirmed by CHM. Until they are, the data and the outputs derived from it are for internal use
+only. The repository holds no AOAV record and no rule derived from the records: the field mapping, the mine stratum's
+rule and the province aliases are in the private rules folder (`PRIVATE_RULES_DIR`). The tests and the docs name AOAV's
+field names and three of its category labels, to describe the format the reader expects. The layers handed over to
+LandRelease place each record at its town, so their points are town centroids, never incident locations.
 
 This document describes the code as of commit `2d8b97a`. Commands are run from the repository root.
 
@@ -130,7 +132,7 @@ Run them in this order, or all four at once with `ingest`.
 
 ### How long each takes
 
-Times are given only as measured, each with the hardware it was measured on: AOAV, PLACE, `<N>` records.
+Times are given only as measured, each with the hardware it was measured on: AOAV, `<N>` records.
 
 | Command | Time | Hardware |
 |---|---|---|

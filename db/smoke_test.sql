@@ -1,3 +1,6 @@
+-- Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
+-- SPDX-License-Identifier: Apache-2.0
+
 -- Smoke test for rag_schema.sql. Run ONLY in the test container.
 \set ON_ERROR_STOP on
 SET search_path = rag, ontology, public;

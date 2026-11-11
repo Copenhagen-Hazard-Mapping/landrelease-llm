@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from landrelease_llm.database import ConfigError
-from landrelease_llm.private_rules import load_private
+from landrelease_llm.private_rules import REPOSITORY, load_private
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +32,15 @@ Span = tuple[int, int, str]
 
 
 def names_file(env: Mapping[str, str]) -> Path:
-    """The path of the reviewed names file, from `.env`; refused if the key is absent."""
+    """The path of the reviewed names file, from `.env`; refused if the key is absent, or if the path lies inside the
+    repository, as `PRIVATE_RULES_DIR` is (owner, 2026-11-11). The message names the key, never the path."""
     value = env.get(MASK_NAMES_FILE_KEY)
     if not value:
         raise ConfigError(f"{MASK_NAMES_FILE_KEY} is not set in .env; name the reviewed names file")
-    return Path(value).expanduser()
+    path = Path(value).expanduser()
+    if path.resolve().is_relative_to(REPOSITORY):
+        raise ConfigError(f"{MASK_NAMES_FILE_KEY} lies inside the repository; the names file stays outside it")
+    return path
 
 
 def load_masking_rules() -> dict[str, Any]:

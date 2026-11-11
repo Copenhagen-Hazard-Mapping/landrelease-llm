@@ -1,3 +1,6 @@
+# Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The answer interface's Streamlit configuration (Gate 1, owner, 2026-10-08), read from the repository root, where
 # scripts/run_ui.sh starts Streamlit. Loopback only: reached through an SSH tunnel, no public port.
 

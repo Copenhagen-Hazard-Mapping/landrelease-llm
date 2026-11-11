@@ -140,7 +140,7 @@ def test_every_chunk_without_an_embedding_gets_one_of_1024_dimensions_from_conte
     assert _count(stored, "SELECT count(*) FROM rag.chunk_embedding WHERE model_id = 1") == FIXTURE_CHUNKS
     assert _count(stored, "SELECT min(vector_dims(embedding)) FROM rag.chunk_embedding") == DIMS
     entry = next(text for text in encoder.texts if "NORTH FIELD" in text)
-    assert entry.startswith("NORTH FIELD\nA. PLACE Governorate\nArea: hillside where [PERSON-1] lived\n\nNORTH FIELD")
+    assert entry.startswith("NORTH FIELD\nA. Zedmoor Governorate\nArea: hillside where [PERSON-1] lived\n\nNORTH FIELD")
 
 
 @pytest.mark.db

@@ -151,7 +151,7 @@ def _report() -> ExtractedDocument:
         ("Introduction text.",),
         *_before(3),
         ("REMOVED", True, 12),
-        ("A. PLACE Governorate",),
+        ("A. Zedor Governorate",),
         ("NORTH FIELD near a village",),
         ("Ref: 1",),
         ("Area: hillside by the road",),
@@ -174,11 +174,11 @@ def test_a_report_entry_starts_at_the_line_before_its_marker_and_carries_its_hea
     assert [(c.heading_path, c.content(document.text).splitlines()[0]) for c in chunks] == [
         (("front matter",), "Introduction text."),
         *_alone(3),
-        (("REMOVED", "A. PLACE Governorate"), "REMOVED"),
-        (("REMOVED", "A. PLACE Governorate", "NORTH FIELD near a village"), "NORTH FIELD near a village"),
-        (("REMOVED", "A. PLACE Governorate", "SOUTH FIELD by the river"), "SOUTH FIELD by the river"),
+        (("REMOVED", "A. Zedor Governorate"), "REMOVED"),
+        (("REMOVED", "A. Zedor Governorate", "NORTH FIELD near a village"), "NORTH FIELD near a village"),
+        (("REMOVED", "A. Zedor Governorate", "SOUTH FIELD by the river"), "SOUTH FIELD by the river"),
     ]
-    assert chunks[4].context == "NORTH FIELD near a village\nA. PLACE Governorate\nArea: hillside by the road"
+    assert chunks[4].context == "NORTH FIELD near a village\nA. Zedor Governorate\nArea: hillside by the road"
     assert chunks[0].context is None
 
 
@@ -195,7 +195,7 @@ def test_a_report_entry_over_the_limit_is_split_at_its_field_labels_only() -> No
         "Report: four five six seven eight nine ten eleven twelve",
         "Technical Assesment: thirteen fourteen fifteen sixteen seventeen",
     ]
-    assert {c.context for c in chunks} == {"SOUTH FIELD by the river\nA. PLACE Governorate\nArea: river bank"}
+    assert {c.context for c in chunks} == {"SOUTH FIELD by the river\nA. Zedor Governorate\nArea: river bank"}
     assert [c.seq for c in chunks] == sorted(c.seq for c in chunks)
     assert all(c.token_count <= LIMIT for c in chunks)
 
@@ -385,7 +385,7 @@ def _wrapped_report(*before_name: tuple) -> ExtractedDocument:
     return _doc(
         *_before(3),
         ("REMOVED", True, 12),
-        ("A. PLACE Governorate", True, 12),
+        ("A. Zedor Governorate", True, 12),
         ("NORTH FIELD: Mines Near a Village", True, 12),
         ("Ref: 1", False, 10),
         ("Area: hillside by the road", False, 10),
@@ -417,7 +417,7 @@ def test_a_governorate_or_chapter_heading_before_a_name_stays_out_of_it() -> Non
     document = _doc(
         *_before(3),
         ("REMOVED", True, 12),
-        ("A. PLACE Governorate", True, 12),
+        ("A. Zedor Governorate", True, 12),
         ("NORTH FIELD: Mines Near a Village", True, 12),
         ("Ref: 1", False, 10),
         ("Findings: mines seen.", False, 10),
@@ -431,8 +431,8 @@ def test_a_governorate_or_chapter_heading_before_a_name_stays_out_of_it() -> Non
 
     assert [c.heading_path for c in chunks] == [
         *(path for path, _ in _alone(3)),
-        ("REMOVED", "A. PLACE Governorate"),
-        ("REMOVED", "A. PLACE Governorate", "NORTH FIELD: Mines Near a Village"),
+        ("REMOVED", "A. Zedor Governorate"),
+        ("REMOVED", "A. Zedor Governorate", "NORTH FIELD: Mines Near a Village"),
         ("4. MORE MINEFIELDS",),
         ("4. MORE MINEFIELDS", "SOUTH FIELD: Mines by the River"),
     ]
@@ -516,7 +516,7 @@ SECTIONS = {
     "items": 5,
     "notes": {"first_pattern": r"^1\s+\S", "expected": 2},
 }
-WRAPPED = "REMOVED"
+WRAPPED = "6. THE RISK TO BYSTANDERS: ROAD-SIDE TRADES AND FIELD VISITS"
 RECOMMENDATIONS = "REMOVED"
 
 
@@ -532,12 +532,12 @@ def _sectioned(*, without: str = "", lists_bold: bool = False, extra: tuple = ()
         ("REMOVED", True, 12),
         ("Casualties rose.", False, 12),
         ("REMOVED", True, 12),
-        ("A. PLACE Governorate", True, 12),
-        ("PLACE FIELD: Unmapped Minefield", True, 12),
+        ("A. Zedvale Governorate", True, 12),
+        ("ZEDHOLM FIELD: Unmapped Minefield", True, 12),
         ("Ref: 86", True, 12),
-        ("Area: PLACE", True, 12),
+        ("Area: Zedholm", True, 12),
         ("Findings: mines along the border.", False, 12),
-        ("REMOVED", True, 12),
+        ("4. ZEDLAND’S MINE DISTRIBUTION AND MAPPING STRATEGIES", True, 12),
         ("Officers were interviewed.", False, 12),
         ("Interview #1: Strategy in laying mines", True, 12),
         ("REMOVED", True, 12),
@@ -545,8 +545,8 @@ def _sectioned(*, without: str = "", lists_bold: bool = False, extra: tuple = ()
         ("1. Two of the mines are Italian.", *lists),
         ("2. The SB-33 is scatterable.", *lists),
         ("3. The PMN [54] is Soviet.", *lists),
-        ("6. THE THREAT TO NON-COMBATANTS: VULNERABLE", True, 12),
-        ("OCCUPATIONS AND CASE HISTORIES", True, 12),
+        ("6. THE RISK TO BYSTANDERS: ROAD-SIDE", True, 12),
+        ("TRADES AND FIELD VISITS", True, 12),
         ("Herders are at risk.", False, 12),
         ("a) Firewood Collection", True, 12),
         ("Wood is gathered.", False, 12),
@@ -560,8 +560,8 @@ def _sectioned(*, without: str = "", lists_bold: bool = False, extra: tuple = ()
         ("REMOVED", True, 12),
         ("Source of Law", True, 12),
         ("Customary law applies.", False, 12),
-        ("1. Starvation of civilians is prohibited.", *lists),
-        ("2. It is prohibited to attack crops.", *lists),
+        ("1. Wells may not be poisoned.", *lists),
+        ("2. Bridges stay open to all.", *lists),
         (RECOMMENDATIONS, True, 12),
         ("REMOVED", True, 12),
         ("Educate the people.", False, 12),
@@ -596,7 +596,7 @@ def test_sections_are_found_by_their_number_whatever_characters_follow_it() -> N
         "REMOVED",
         "REMOVED",
         "REMOVED",
-        "REMOVED",
+        "4. ZEDLAND’S MINE DISTRIBUTION AND MAPPING STRATEGIES",
         "REMOVED",
         WRAPPED,
         "REMOVED",
@@ -607,18 +607,18 @@ def test_sections_are_found_by_their_number_whatever_characters_follow_it() -> N
 
 
 def test_an_entry_ends_where_the_next_section_begins() -> None:
-    """The PLACE-SAHELA entry ran on over section 4."""
+    """The ZEDHOLM entry ran on over section 4."""
     units = _units(_sectioned())
 
-    entry = units[("REMOVED", "A. PLACE Governorate", "PLACE FIELD: Unmapped Minefield")]
+    entry = units[("REMOVED", "A. Zedvale Governorate", "ZEDHOLM FIELD: Unmapped Minefield")]
     assert entry.endswith("Findings: mines along the border.")
-    assert units[("REMOVED",)].endswith("Strategy in laying mines")
+    assert units[("4. ZEDLAND’S MINE DISTRIBUTION AND MAPPING STRATEGIES",)].endswith("Strategy in laying mines")
 
 
 def test_a_title_wrapped_onto_a_bold_capitals_line_is_one_heading_and_a_bold_lower_case_line_is_body() -> None:
     units = _units(_sectioned())
 
-    assert units[(WRAPPED,)].startswith("6. THE THREAT TO NON-COMBATANTS: VULNERABLE\nOCCUPATIONS AND CASE HISTORIES\n")
+    assert units[(WRAPPED,)].startswith("6. THE RISK TO BYSTANDERS: ROAD-SIDE\nTRADES AND FIELD VISITS\n")
     assert (
         "\nCommunity Initiatives\nVillagers clear fields."
         in units[("REMOVED",)]
@@ -632,10 +632,8 @@ def test_numbered_lists_inside_sections_5_and_9_stay_body_text_even_set_bold_at_
         assert units[("REMOVED",)].endswith(
             "1. Two of the mines are Italian.\n2. The SB-33 is scatterable.\n3. The PMN [54] is Soviet."
         )
-        assert units[("REMOVED",)].endswith(
-            "1. Starvation of civilians is prohibited.\n2. It is prohibited to attack crops."
-        )
-        assert not any(path[-1].startswith(("1. Two", "1. Starvation")) for path in units)
+        assert units[("REMOVED",)].endswith("1. Wells may not be poisoned.\n2. Bridges stay open to all.")
+        assert not any(path[-1].startswith(("1. Two", "1. Wells")) for path in units)
 
 
 def test_subheadings_stay_body_text_of_their_section() -> None:
@@ -644,7 +642,7 @@ def test_subheadings_stay_body_text_of_their_section() -> None:
     assert "\na) Firewood Collection\n" in units[(WRAPPED,)]
     assert "\nA. Suleimaniya\n" in units[("REMOVED",)]
     assert "\nSource of Law\n" in units[("REMOVED",)]
-    assert "\nInterview #1:" in units[("REMOVED",)]
+    assert "\nInterview #1:" in units[("4. ZEDLAND’S MINE DISTRIBUTION AND MAPPING STRATEGIES",)]
 
 
 def test_the_items_after_section_10_are_units_under_it_and_the_last_ends_where_the_notes_begin() -> None:
@@ -728,17 +726,17 @@ def test_a_heading_only_unit_before_an_entry_stays_as_it_is() -> None:
     document = _sectioned()
     chunks = chunk_document(document, SECTIONS, words, 400)
 
-    governorate = [c for c in chunks if c.heading_path[-1] == "A. PLACE Governorate"]
-    assert len(governorate) == 1 and governorate[0].content(document.text).endswith("A. PLACE Governorate")
-    entry = next(c for c in chunks if c.heading_path[-1] == "PLACE FIELD: Unmapped Minefield")
-    assert entry.content(document.text).startswith("PLACE FIELD: Unmapped Minefield\nRef: 86")
+    governorate = [c for c in chunks if c.heading_path[-1] == "A. Zedvale Governorate"]
+    assert len(governorate) == 1 and governorate[0].content(document.text).endswith("A. Zedvale Governorate")
+    entry = next(c for c in chunks if c.heading_path[-1] == "ZEDHOLM FIELD: Unmapped Minefield")
+    assert entry.content(document.text).startswith("ZEDHOLM FIELD: Unmapped Minefield\nRef: 86")
 
 
 def test_a_heading_only_clause_joins_its_first_subclause_and_stays_when_no_subclause_follows() -> None:
     document = _doc(
-        ("4 The land release process",),
-        ("4.1 General",),
-        ("Land is released.",),
+        ("4 Sorting the parcels",),
+        ("4.1 First pass",),
+        ("Parcels are sorted.",),
         ("5 Lone heading",),
         ("6 Information management",),
         ("Records are kept.",),
@@ -748,7 +746,7 @@ def test_a_heading_only_clause_joins_its_first_subclause_and_stays_when_no_subcl
     chunks = chunk_document(document, NUMBERED, words, 400)
 
     assert [(c.heading_path, c.content(document.text)) for c in chunks] == [
-        (("4 The land release process", "4.1 General"), "4 The land release process\n4.1 General\nLand is released."),
+        (("4 Sorting the parcels", "4.1 First pass"), "4 Sorting the parcels\n4.1 First pass\nParcels are sorted."),
         (("5 Lone heading",), "5 Lone heading"),
         (("6 Information management",), "6 Information management\nRecords are kept."),
         (("7 Last heading",), "7 Last heading"),

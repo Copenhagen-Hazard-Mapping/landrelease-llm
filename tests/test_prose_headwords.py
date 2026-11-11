@@ -48,8 +48,8 @@ def test_the_committed_fingerprint_holds_the_359_reviewed_headwords_as_hashes_on
 
 def test_a_heading_is_compared_with_apostrophes_whitespace_and_note_markers_normalised() -> None:
     """F9 (owner, 2026-10-07): the apostrophe form in a heading cannot be checked from text."""
-    assert normalise_heading("4. PLACE’S  MINE\nDISTRIBUTION ") == "4. PLACE'S MINE DISTRIBUTION"
-    assert normalise_heading("4. PLACE‘S MINE") == normalise_heading("4. PLACEʼS MINE") == "4. PLACE'S MINE"
+    assert normalise_heading("4. ZEDLAND’S  MINE\nDISTRIBUTION ") == "4. ZEDLAND'S MINE DISTRIBUTION"
+    assert normalise_heading("4. ZEDLAND‘S MINE") == normalise_heading("4. ZEDLANDʼS MINE") == "4. ZEDLAND'S MINE"
     assert normalise_heading("KANDI [38] MINEFIELD") == "KANDI MINEFIELD"
     assert normalise_heading("3. THE PMN54 MINE") == "3. THE PMN54 MINE"
 

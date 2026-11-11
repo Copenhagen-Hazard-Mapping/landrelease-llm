@@ -128,9 +128,9 @@ def test_a_page_without_text_keeps_the_pages_after_it_in_order(tmp_path: Path) -
 
 
 def test_a_capitalised_continuation_is_joined_with_its_hyphen_kept(tmp_path: Path) -> None:
-    document = read_pdf(_write(tmp_path, [_body("During the Iran-", "PLACE war.")]))
+    document = read_pdf(_write(tmp_path, [_body("During the Yedland-", "Zedland war.")]))
 
-    assert document.text == "During the Iran-PLACE war."
+    assert document.text == "During the Yedland-Zedland war."
 
 
 @pytest.mark.parametrize(
@@ -230,7 +230,7 @@ def test_every_hyphen_decision_is_recorded_with_its_page_parts_rule_and_result(t
     """A6 (owner, 2026-10-06): the decisions go to a report, so new documents can be reviewed."""
     pages = [
         _body("A clear-", "ance report."),
-        _body("The demi-", "ning team.", "Demining again.", "During the Iran-", "PLACE war."),
+        _body("The demi-", "ning team.", "Demining again.", "During the Yedland-", "Zedland war."),
     ]
 
     document = read_pdf(_write(tmp_path, pages))
@@ -238,7 +238,7 @@ def test_every_hyphen_decision_is_recorded_with_its_page_parts_rule_and_result(t
     assert document.hyphenation == (
         HyphenDecision(1, "clear", "ance", "hyphen kept", "clear-ance"),
         HyphenDecision(2, "demi", "ning", "joined word elsewhere", "demining"),
-        HyphenDecision(2, "Iran", "PLACE", "capitalised continuation", "Iran-PLACE"),
+        HyphenDecision(2, "Yedland", "Zedland", "capitalised continuation", "Yedland-Zedland"),
     )
 
 

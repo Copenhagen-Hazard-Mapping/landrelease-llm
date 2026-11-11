@@ -27,9 +27,9 @@ from landrelease_llm.extraction.outputs import EXTRACTION, MANIFEST
 from landrelease_llm.ui import extraction_view as view
 
 TITLE = "Extraction"
-INTRODUCTION = (  # the owner's text, 2026-10-16: exactly as approved
+INTRODUCTION = (  # the owner's text, 2026-10-16: exactly as approved; the country dropped (owner, 2026-11-11, M-22)
     "This page shows how a language model turns free-text incident reports into structured data coded to our "
-    "ontology. These reports come from the PLACE records of the Action on Armed Violence (AOAV) explosive violence "
+    "ontology. These reports come from the Action on Armed Violence (AOAV) explosive violence "
     "dataset. For each report, the model returns the weapon type, the activation, the target, the perpetrator, the "
     "place and the casualty counts, and states whether legacy ordnance was involved. Each value comes with a "
     "confidence level, and a field is left unresolved where the text does not support an answer. Evaluated runs are "

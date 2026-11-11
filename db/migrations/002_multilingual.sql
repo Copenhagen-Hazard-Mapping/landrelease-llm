@@ -1,3 +1,6 @@
+-- Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
+-- SPDX-License-Identifier: Apache-2.0
+
 -- =====================================================================
 -- Migration 002: language- and country-agnostic schema
 -- Applies on top of db/rag_schema.sql. Tables are still empty, so the

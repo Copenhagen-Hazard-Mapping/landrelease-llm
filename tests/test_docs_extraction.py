@@ -95,5 +95,6 @@ def test_it_and_the_provenance_state_the_aoav_terms_and_internal_use() -> None:
         assert '"Source: Action on Armed Violence (AOAV), explosive violence data"' in text
         assert "terms of use are to be confirmed by CHM" in text
         assert "internal use only" in text
-        assert "nothing derived from AOAV is published" in text
+        assert "The repository holds no AOAV record and no rule derived from the records" in text
+        assert "in the private rules folder (`PRIVATE_RULES_DIR`)" in text
         assert "town centroids, never incident locations" in text

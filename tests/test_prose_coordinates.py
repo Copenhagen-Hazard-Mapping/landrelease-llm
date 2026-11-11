@@ -91,7 +91,7 @@ def test_several_points_in_one_text_are_found_in_order() -> None:
     assert points[0].end <= points[1].start
 
 
-def test_the_committed_box_for_PLACE_holds_a_point_in_PLACE_and_not_one_in_the_gulf() -> None:
+def test_the_committed_country_box_holds_a_point_inside_and_not_one_in_the_gulf() -> None:
     box = load_country_box("IQ")
 
     assert box["country"] == "IQ"

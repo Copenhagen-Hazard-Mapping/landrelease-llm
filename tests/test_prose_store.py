@@ -43,7 +43,7 @@ LINES = [
     "1. SECTION",
     "2. SECTION",
     "REMOVED",
-    "A. PLACE Governorate",
+    "A. Zedmoor Governorate",
     "NORTH FIELD",
     "Ref: 1",
     "Area: hillside where Karim Aziz lived",
@@ -121,7 +121,7 @@ def test_chunk_rows_are_masked_in_content_context_and_heading_path_and_normalise
 
     entry = next(r for r in rows if r.heading_path[-1] == "NORTH FIELD")
     assert entry.content.endswith("Findings: [PERSON-1] saw anti-personnel minefield markers.")
-    assert entry.context == "NORTH FIELD\nA. PLACE Governorate\nArea: hillside where [PERSON-1] lived"
+    assert entry.context == "NORTH FIELD\nA. Zedmoor Governorate\nArea: hillside where [PERSON-1] lived"
     assert entry.content_norm == " ".join(entry.content.split())
     assert entry.token_count == words(entry.content)
     assert (entry.char_start, entry.char_end, entry.lang) == (chunks[-1].char_start, chunks[-1].char_end, "en")
@@ -173,7 +173,7 @@ def test_a_document_and_its_chunks_are_stored_with_offsets_pages_headings_and_te
     assert [row[5][-1] for row in stored] == [
         "1. SECTION",
         "2. SECTION",
-        "A. PLACE Governorate",  # with `REMOVED`, heading only, at its start (group 4)
+        "A. Zedmoor Governorate",  # with `REMOVED`, heading only, at its start (group 4)
         "NORTH FIELD",
     ]
     assert all(row[3] == row[4] == 1 and row[1] < row[2] and row[6] > 0 for row in stored)

@@ -47,3 +47,15 @@ specs/
 
 # Streamlit secrets — never committed (owner, 2026-10-12).
 .streamlit/secrets.toml
+
+# Keys and the shell's environment file (M-19, 2026-11-11).
+*.pem
+*.key
+.envrc
+
+# Generated outputs, by name; their folders are outside the repository (M-19, 2026-11-11). Tests write them to
+# temporary folders only.
+replies.jsonl
+evidence.jsonl
+aoav_*.geojson
+*.geojson.partial

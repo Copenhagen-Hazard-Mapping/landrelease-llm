@@ -80,13 +80,13 @@ def test_the_article_goes_only_as_the_first_word_when_another_follows(written: s
 @pytest.mark.parametrize(
     ("written", "normalised"),
     [
-        ("PLACE province", "PLACE"),
-        ("PLACE Governorate", "PLACE"),
+        ("Zedvale province", "zedvale"),
+        ("Zedvale Governorate", "zedvale"),
         ("Old Town District", "old town"),
-        ("PLACE province", "PLACE"),
+        ("Al Zedmoor province", "zedmoor"),
         ("Province", "province"),  # a trailing word alone stays
-        ("PLACE", "PLACE"),  # never `city`
-        ("Province of PLACE", "province of PLACE"),  # only the last word
+        ("Zed City", "zed city"),  # never `city`
+        ("Province of Zedvale", "province of zedvale"),  # only the last word
     ],
 )
 def test_a_trailing_word_goes_only_as_the_last_word_when_another_precedes(written: str, normalised: str) -> None:
