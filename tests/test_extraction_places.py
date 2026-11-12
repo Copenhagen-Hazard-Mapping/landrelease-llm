@@ -40,20 +40,20 @@ FRACTIONS = (0.25, 0.5, 0.75)
 @pytest.mark.parametrize(
     ("written", "normalised"),
     [
-        ("Āmirli", "PLACE"),  # 1: a combining macron
-        ("Āmirli", "PLACE"),  # 1: a precomposed macron
+        ("Āzelby", "azelby"),  # 1: a combining macron
+        ("Āzelby", "azelby"),  # 1: a precomposed macron
         ("OLD TOWN", "old town"),  # 2
         ("Straße", "strasse"),  # 2: casefold, not lower
-        ("Ta'mim", "PLACE"),  # 3
-        ("Ta’mim", "PLACE"),
-        ("Taʿmim", "PLACE"),
-        ("Ta`mim", "PLACE"),
-        ("PLACE", "PLACE"),  # 4
-        ("Abu–Ghar", "PLACE"),
+        ("Zo'vik", "zovik"),  # 3
+        ("Zo’vik", "zovik"),
+        ("Zoʿvik", "zovik"),
+        ("Zo`vik", "zovik"),
+        ("Zed-Vorn", "zed vorn"),  # 4
+        ("Zed–Vorn", "zed vorn"),
         ("Old Town (city)", "old town city"),  # 5
-        ("Hit.", "hit"),
+        ("Zedor.", "zedor"),
         ("North/South", "north south"),
-        ("  PLACE  ", "PLACE"),  # 6
+        ("  Tal   Zedholm  ", "tal zedholm"),  # 6
     ],
 )
 def test_each_normalisation_step(written: str, normalised: str) -> None:
@@ -63,14 +63,14 @@ def test_each_normalisation_step(written: str, normalised: str) -> None:
 @pytest.mark.parametrize(
     ("written", "normalised"),
     [
-        ("PLACE", "PLACE"),  # the start, before a hyphen
-        ("PLACE", "PLACE"),  # the start, before a space
-        ("Ar PLACE", "PLACE"),
-        ("Ash-PLACE", "PLACE"),
+        ("Al-Zedbrook", "zedbrook"),  # the start, before a hyphen
+        ("al Zedbrook", "zedbrook"),  # the start, before a space
+        ("Ar Zedrin", "zedrin"),
+        ("Ash-Zedmar", "zedmar"),
         ("Al", "al"),  # an article alone stays
         ("As", "as"),
-        ("PLACE", "PLACE"),  # never inside a name
-        ("PLACE", "PLACE"),  # `tal` is no article
+        ("Zed al Vorn", "zed al vorn"),  # never inside a name
+        ("Tal Zedholm", "tal zedholm"),  # `tal` is no article
     ],
 )
 def test_the_article_goes_only_as_the_first_word_when_another_follows(written: str, normalised: str) -> None:
