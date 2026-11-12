@@ -43,6 +43,32 @@ def test_missing_usage_is_reported_as_missing() -> None:
     ]
 
 
+def test_the_report_names_the_reasoning_effort_sent_and_the_reasoning_dropped() -> None:
+    """Phase 9 (owner, 2026-11-12): to confirm the reasoning fix against the API, counts only, never the reasoning."""
+    reply = Reply("Red.", "mistral-large-4-0", 9, 40, "stop", reasoning_chars=120)
+    assert smoke.report(reply, "low")[-2:] == ["reasoning_effort sent: low", "reasoning dropped: 120 characters"]
+    assert smoke.report(reply, "none")[-1] == "reasoning_effort sent: none"
+    assert len(smoke.report(reply, None)) == 4
+
+
+class Closable(FakeChatModel):
+    def close(self) -> None:
+        pass
+
+
+def test_the_smoke_command_reports_the_effort_the_table_gives_the_model(
+    monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", "mistral-large-4-0")
+    monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-smoke")
+    monkeypatch.setattr(smoke, "OpenAICompatibleChatModel", lambda settings: Closable(["Red."], settings.model))
+    assert smoke.main([]) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "reasoning_effort sent: low",
+        "reasoning dropped: 0 characters",
+    ]
+
+
 def test_a_missing_model_is_refused_before_any_request(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.delenv("LLM_MODEL", raising=False)
     monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-smoke")

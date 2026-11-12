@@ -7,11 +7,13 @@ stream.
 One implementation, `OpenAICompatibleChatModel`, speaks OpenAI-compatible chat completions over `httpx`; it serves
 Mistral now and a local server later by the base URL alone. What differs between the two lives in `PROVIDERS`, chosen
 by the base URL's host — an unknown host is refused. Every request carries the model from `LLM_MODEL` (no default, no
-"latest" alias), temperature 0 with top_p 1, at most 800 completion tokens, a 10-second connect timeout and a 60-second
-timeout for the reply. A model in `REASONING_EFFORT` also gets its `reasoning_effort`; no other model gets one — not a
+"latest" alias), temperature 0 with top_p 1, at most 800 completion tokens (plus the model's `REASONING_TOKENS`), a
+10-second connect timeout and a 60-second timeout for the reply. A model in `REASONING_EFFORT` also gets its
+`reasoning_effort`; no other model gets one — not a
 setting, so the model ID and the code revision recorded with an answer fix its request completely (owner, 2026-10-12).
-A reply that is reasoning (a `thinking` chunk) rather than answer text is refused; unknown fields of an event are
-ignored.
+Reasoning (a `thinking` chunk) is never answer text: from a model sent an effort other than "none" it is dropped and
+only counted (Phase 9, owner, 2026-11-12), from any other model it is refused; a reply with reasoning and no answer
+text is refused either way. Unknown fields of an event are ignored.
 
 `LLM_MODEL` and `LLM_BASE_URL` come from `.env` or the process environment, which wins (owner, 2026-10-12), so one
 `.env` line sets the model for every entry point. The key (`MISTRAL_API_KEY`) comes from the process environment only;
@@ -26,7 +28,8 @@ once, for the live demo (owner, 2026-10-09); never after text has started, and n
 the reply neither). A stalled connection so costs at most about 20 s.
 
 This module builds no prompt and checks no citation (`prompt.py`, `answer.py`), and it decides nothing about which
-chunks may be sent — it only says whether a provider is external.
+chunks may be sent — it only says whether a provider is external. It is over 500 lines since Phase 9 (the dropped
+reasoning): the request and both reply shapes belong to one client, and a split would only move the parsing.
 """
 
 import json
@@ -54,10 +57,19 @@ CONNECT_TIMEOUT_S = 10.0  # seconds (owner, 2026-10-09)
 TRUNCATED = "length"  # the finish reason of a reply cut by the token limit
 STREAM_PREFIX = "data: "
 STREAM_END = "[DONE]"
-# The models whose reasoning is switched off (owner, 2026-10-12): mistral-large-4-0 reasons by default and then sends a
+# The models that get a reasoning effort (owner, 2026-10-12): mistral-large-4-0 reasons by default and then sends a
 # `thinking` chunk instead of text; mistral-large-2512 refuses the parameter (HTTP 400, "not enabled for this model").
-REASONING_EFFORT: Mapping[str, str] = {"mistral-large-4-0": "none", "mistral-medium-2604": "none"}
+# Since Phase 9 (owner, 2026-11-12) Mistral refuses "none" for mistral-large-4-0 ("supported values: high, low,
+# medium"): it gets "low", and its reasoning is dropped.
+REASONING_EFFORT: Mapping[str, str] = {"mistral-large-4-0": "low", "mistral-medium-2604": "none"}
+NO_REASONING = "none"
+# Completion tokens for reasoning on top of MAX_TOKENS (Phase 9, owner, 2026-11-12): Mistral counts reasoning toward
+# max_tokens (smoke: 234 completion tokens for 24 characters), and one question's reasoning at "low" used all 800
+# before any text. 3200 is four times the most reasoning seen (at least 800).
+REASONING_TOKENS: Mapping[str, int] = {"mistral-large-4-0": 3200}
+CUT_IN_REASONING = "the token limit was reached during reasoning"
 THINKING = "thinking"
+TEXT = "text"
 PROVIDER_MESSAGE_CHARS = 500
 KEY_REMOVED = "[key removed]"
 
@@ -120,6 +132,7 @@ class Reply:
     prompt_tokens: int | None
     completion_tokens: int | None
     finish_reason: str | None
+    reasoning_chars: int = 0  # the characters of reasoning dropped, never the reasoning itself
 
     @property
     def truncated(self) -> bool:
@@ -134,6 +147,38 @@ def refuse_keys_in(env_file: Path, values: Mapping[str, str]) -> None:
         raise ConfigError(
             f"{env_file.name} holds {found[0]}; remove it — the key is exported in the shell, never in a file"
         )
+
+
+def drops_reasoning(model: str) -> bool:
+    """The model is sent a reasoning effort other than "none": its reasoning is dropped, not refused."""
+    return REASONING_EFFORT.get(model, NO_REASONING) != NO_REASONING
+
+
+def _reasoning_chars(chunk: Mapping[str, Any]) -> int:
+    """The characters of a thinking chunk's text parts."""
+    parts = chunk.get(THINKING)
+    if isinstance(parts, str):
+        return len(parts)
+    return sum(len(p["text"]) for p in parts or () if isinstance(p, Mapping) and isinstance(p.get("text"), str))
+
+
+def answer_text(content: object) -> tuple[str, int]:
+    """The answer text of a content field, and the characters of reasoning in it. Text as a string or as text
+    chunks; thinking chunks counted, never kept; anything else is not text (`TypeError`)."""
+    if content is None or isinstance(content, str):
+        return content or "", 0
+    if not isinstance(content, list):
+        raise TypeError("content is not text")
+    texts, reasoning = [], 0
+    for chunk in content:
+        kind = chunk.get("type") if isinstance(chunk, Mapping) else None
+        if kind == TEXT and isinstance(chunk.get(TEXT), str):
+            texts.append(chunk[TEXT])
+        elif kind == THINKING:
+            reasoning += _reasoning_chars(chunk)
+        else:
+            raise TypeError("content chunk is not text")
+    return "".join(texts), reasoning
 
 
 def _setting(key: str, environ: Mapping[str, str], values: Mapping[str, str]) -> str | None:
@@ -199,7 +244,8 @@ class ChatSettings:
         base_url = (_setting(BASE_URL_KEY, environ, values) or MISTRAL_BASE_URL).rstrip("/")
         provider = _provider(base_url)
         model = _pinned_model(_setting(MODEL_KEY, environ, values))
-        return cls(base_url, model, provider, _api_key(provider, environ))
+        max_tokens = MAX_TOKENS + REASONING_TOKENS.get(model, 0)
+        return cls(base_url, model, provider, _api_key(provider, environ), max_tokens)
 
 
 @dataclass
@@ -210,32 +256,36 @@ class _Accumulated:
     model: str = ""
     usage: Mapping[str, int] = field(default_factory=dict)
     finish: str | None = None
+    reasoning: int = 0
+    reasoning_model: str = ""  # the model named by the first event that carried reasoning
 
     def add(self, event: Mapping[str, Any]) -> str:
-        """The event's text piece, empty when it carries none."""
+        """The event's text piece, empty when it carries none; its reasoning only counted."""
         self.model = event.get("model") or self.model
         self.usage = event.get("usage") or self.usage
         choices = event.get("choices") or []
         if not choices:
             return ""
         self.finish = choices[0].get("finish_reason") or self.finish
-        piece = choices[0].get("delta", {}).get("content") or ""
-        if not isinstance(piece, str):
-            raise TypeError("content is not text")
+        piece, reasoning = answer_text(choices[0].get("delta", {}).get("content"))
+        if reasoning and not self.reasoning_model:
+            self.reasoning_model = event.get("model") or self.model
+        self.reasoning += reasoning
         self.pieces.append(piece)
         return piece
 
     def reply(self) -> Reply:
         text = "".join(self.pieces)
         tokens = self.usage.get("prompt_tokens"), self.usage.get("completion_tokens")
-        return Reply(text, self.model, *tokens, self.finish)
+        return Reply(text, self.model, *tokens, self.finish, self.reasoning)
 
 
 class ReplyStream:
     """The text pieces as they arrive; `reply` once the stream has been read to its end."""
 
-    def __init__(self, events: Iterator[Mapping[str, Any]]) -> None:
+    def __init__(self, events: Iterator[Mapping[str, Any]], provider: str = "fake") -> None:
         self._events = events
+        self._provider = provider
         self._reply: Reply | None = None
 
     def __iter__(self) -> Iterator[str]:
@@ -244,7 +294,9 @@ class ReplyStream:
             piece = _checked(gathered.add, event)
             if piece:
                 yield piece
-        self._reply = gathered.reply()
+        reply = gathered.reply()
+        _refuse_reasoning_only(reply, gathered.reasoning_model or reply.model, self._provider)
+        self._reply = reply
 
     @property
     def reply(self) -> Reply:
@@ -273,10 +325,22 @@ def _is_reasoning(content: object) -> bool:
     )
 
 
+def _reasoning_refused(model: str, provider: str, finish: str | None = None) -> ChatError:
+    """The refusal; with finish reason `length`, it says the token limit was reached during reasoning."""
+    shown = terminal_safe(str(model))  # the name the reply gave: the provider's text (M-24)
+    cause = f": {CUT_IN_REASONING}" if finish == TRUNCATED else ""
+    return ChatError(f"{provider}: model '{shown}' sent reasoning (a thinking chunk) instead of answer text{cause}")
+
+
 def _refuse_reasoning(content: object, model: str, provider: str) -> None:
     if _is_reasoning(content):
-        shown = terminal_safe(str(model))  # the name the reply gave: the provider's text (M-24)
-        raise ChatError(f"{provider}: model '{shown}' sent reasoning (a thinking chunk) instead of answer text")
+        raise _reasoning_refused(model, provider)
+
+
+def _refuse_reasoning_only(reply: Reply, model: str, provider: str) -> None:
+    """Reasoning dropped and no answer text left: refused as reasoning instead of an answer, naming `model`."""
+    if reply.reasoning_chars and not reply.text.strip():
+        raise _reasoning_refused(model, provider, reply.finish_reason)
 
 
 def _event_content(event: Mapping[str, Any]) -> object:
@@ -305,18 +369,20 @@ def _payload(messages: Sequence[Message]) -> list[dict[str, str]]:
     return [{"role": message.role, "content": message.content} for message in messages]
 
 
-def _completion_reply(payload: Mapping[str, Any], provider: str) -> Reply:
+def _completion_reply(payload: Mapping[str, Any], provider: str, drop_reasoning: bool) -> Reply:
     try:
         choice = payload["choices"][0]
         usage = payload.get("usage") or {}
         tokens = usage.get("prompt_tokens"), usage.get("completion_tokens")
         content = choice["message"]["content"]
-        _refuse_reasoning(content, payload["model"], provider)
-        if not isinstance(content, str):
-            raise TypeError("content is not text")
-        return Reply(content, payload["model"], *tokens, choice.get("finish_reason"))
+        if not drop_reasoning:
+            _refuse_reasoning(content, payload["model"], provider)
+        text, reasoning = answer_text(content)
+        reply = Reply(text, payload["model"], *tokens, choice.get("finish_reason"), reasoning)
     except (AttributeError, IndexError, KeyError, TypeError) as exc:
         raise ChatError(f"unexpected reply shape: {type(exc).__name__}") from exc
+    _refuse_reasoning_only(reply, reply.model, provider)
+    return reply
 
 
 def _stream_events(lines: Iterator[str]) -> Iterator[Mapping[str, Any]]:
@@ -402,7 +468,7 @@ class OpenAICompatibleChatModel:
             payload = response.json()
         except json.JSONDecodeError as exc:
             raise ChatError(f"{self.settings.provider.name}: the reply is not JSON") from exc
-        reply = _completion_reply(payload, self.settings.provider.name)
+        reply = _completion_reply(payload, self.settings.provider.name, drops_reasoning(self.settings.model))
         logger.debug(
             "chat reply: %s, %s + %s tokens",
             terminal_safe(str(reply.model)),
@@ -413,7 +479,7 @@ class OpenAICompatibleChatModel:
 
     def stream(self, messages: Sequence[Message]) -> ReplyStream:
         """The reply as it is generated; nothing is sent until the stream is iterated."""
-        return ReplyStream(self._events(messages))
+        return ReplyStream(self._events(messages), self.settings.provider.name)
 
     def _events(self, messages: Sequence[Message]) -> Iterator[Mapping[str, Any]]:
         """The stream's events; retried once if it failed before its first event, never after."""
@@ -434,9 +500,11 @@ class OpenAICompatibleChatModel:
     def _events_once(self, body: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
         with self._errors(), self._client.stream("POST", "/chat/completions", json=body) as response:
             self._check(response)
+            drop = drops_reasoning(self.settings.model)
             for event in _stream_events(response.iter_lines()):
                 model = (event.get("model") if isinstance(event, Mapping) else None) or self.settings.model
-                _refuse_reasoning(_event_content(event), model, self.settings.provider.name)
+                if not drop:
+                    _refuse_reasoning(_event_content(event), model, self.settings.provider.name)
                 yield event
 
 

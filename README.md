@@ -744,8 +744,11 @@ These messages come from the code. `<…>` stands for the value in your setup.
 - **`failed: mistral: HTTP <status>`**, followed by `provider's message: …`
   The provider refused the request. Its message says why: for example, a wrong key or an unknown model.
 - **`mistral: model '<model>' sent reasoning (a thinking chunk) instead of answer text`**
-  The model reasoned instead of answering. The models that need reasoning switched off are listed in
-  `REASONING_EFFORT` in `src/landrelease_llm/answer/llm.py`.
+  The model reasoned instead of answering. The reasoning effort each model is sent is listed in `REASONING_EFFORT` in
+  `src/landrelease_llm/answer/llm.py`. A model sent `"none"` must not reason at all. For a model sent a higher
+  effort, the reasoning is dropped and only the answer text is kept; this message then means that no answer text
+  came. If it ends with `: the token limit was reached during reasoning`, the reasoning used up the completion tokens.
+  `REASONING_TOKENS` in the same file gives such a model a reasoning budget on top of the 800 answer tokens.
 - **`chunks <id> ('<sensitivity>') may not be sent to this provider; allowed: ['public']`**
   A retrieved chunk is not public. Nothing was sent or recorded.
 - **`Gemma 4 26B A4B (local) is not available: ollama: ConnectError`** (or `ollama: no connection within 10 s`)

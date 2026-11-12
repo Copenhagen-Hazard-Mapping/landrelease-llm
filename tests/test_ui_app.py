@@ -467,6 +467,20 @@ def test_the_owner_switches_models_between_turns_and_each_turn_names_the_model_t
     assert stack.local.identified == 2  # not on the runs with Mistral chosen
 
 
+def test_each_mistral_question_is_sent_as_one_turn_with_no_earlier_turn(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Phase 9 (owner, 2026-11-12): no history and no earlier reply is sent, so Mistral's rule on sending thinking
+    chunks back in a multi-turn chat does not apply. Each call is exactly that question's prepared messages."""
+    _committed_default(monkeypatch)
+    page = _page()
+    page.run()
+    page.sidebar.radio[0].set_value("mistral-api").run()
+    page = _ask(_ask(page, "One?"), "Two?")
+    assert page.exception == []
+    assert stack.model.sent == [[Message("user", "One?")], [Message("user", "Two?")]]
+
+
 def test_without_the_key_mistral_is_refused_gemma_still_answers_and_the_page_goes_on(
     stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:

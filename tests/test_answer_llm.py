@@ -475,13 +475,15 @@ def test_every_request_sends_top_p_1_with_temperature_0(tmp_path: Path) -> None:
         assert (sent.body()["temperature"], sent.body()["top_p"]) == (0, 1)
 
 
-def test_reasoning_is_switched_off_only_for_the_models_of_the_table() -> None:
-    assert llm.REASONING_EFFORT == {"mistral-large-4-0": "none", "mistral-medium-2604": "none"}
+def test_reasoning_effort_is_set_only_for_the_models_of_the_table() -> None:
+    """Phase 9 (owner, 2026-11-12): Mistral now refuses "none" for mistral-large-4-0 ("supported values: high, low,
+    medium"), so it gets the lowest it accepts and its reasoning is dropped; mistral-medium-2604 keeps "none"."""
+    assert llm.REASONING_EFFORT == {"mistral-large-4-0": "low", "mistral-medium-2604": "none"}
 
 
 @pytest.mark.parametrize(
     ("model", "effort"),
-    [("mistral-large-4-0", "none"), ("mistral-medium-2604", "none"), ("mistral-large-2512", None), (MODEL, None)],
+    [("mistral-large-4-0", "low"), ("mistral-medium-2604", "none"), ("mistral-large-2512", None), (MODEL, None)],
 )
 def test_reasoning_effort_is_sent_per_the_table_and_otherwise_not_at_all(
     tmp_path: Path, model: str, effort: str | None
@@ -511,7 +513,8 @@ def test_a_streamed_thinking_chunk_is_refused_naming_the_model_and_the_reasoning
         list(stream)
     assert type(excinfo.value) is ChatError
     assert str(excinfo.value) == (
-        "mistral: model 'mistral-large-4-0' sent reasoning (a thinking chunk) instead of answer text"
+        "mistral: model 'mistral-large-4-0' sent reasoning (a thinking chunk) instead of answer text: the token limit"
+        " was reached during reasoning"
     )
     assert "The user wants" not in str(excinfo.value)
 
@@ -532,6 +535,58 @@ def test_a_thinking_chunk_in_a_whole_reply_is_refused_the_same_way(tmp_path: Pat
     with pytest.raises(ChatError) as excinfo:
         model.complete(MESSAGES)
     assert "'mistral-large-4-0' sent reasoning" in str(excinfo.value)
+
+
+# Phase 9 (owner, 2026-11-12): a model sent a reasoning effort other than "none" has its reasoning dropped, never
+# kept as text; every other model's reasoning is refused as before. The streamed shape with reasoning on was never
+# recorded: thinking chunks in a list, text as a string or as text chunks, both accepted.
+TEXT_CHUNK = [{"type": "text", "text": "Cancellation is [1]."}]
+
+
+def _thinking_delta(content: list) -> dict:
+    return {"model": "mistral-large-4-0", "choices": [{"index": 0, "delta": {"content": content}}]}
+
+
+@pytest.mark.parametrize("text_event", [_delta("Cancellation is [1].", "stop"), _thinking_delta(TEXT_CHUNK)])
+def test_a_reasoning_model_s_thinking_is_dropped_and_only_its_answer_text_kept(tmp_path: Path, text_event) -> None:
+    body = _sse(_thinking_delta(THINKING), text_event, _delta("", finish="stop"))
+    settings = _settings(tmp_path, LLM_MODEL="mistral-large-4-0")
+    stream = _model(settings, Recorder(_stream_reply(body))).stream(MESSAGES)
+    assert list(stream) == ["Cancellation is [1]."]
+    assert stream.reply.text == "Cancellation is [1]."
+    assert stream.reply.reasoning_chars == len("The user wants")
+    assert "The user wants" not in repr(stream.reply)
+
+
+def test_thinking_and_text_in_one_whole_reply_keep_the_text_only(tmp_path: Path) -> None:
+    payload = _completion() | {"model": "mistral-large-4-0"}
+    payload["choices"][0]["message"]["content"] = THINKING + TEXT_CHUNK
+    model = _model(_settings(tmp_path, LLM_MODEL="mistral-large-4-0"), Recorder(_json_reply(payload)))
+    reply = model.complete(MESSAGES)
+    assert (reply.text, reply.reasoning_chars) == ("Cancellation is [1].", len("The user wants"))
+
+
+def test_reasoning_with_only_blank_text_is_refused_as_reasoning_instead_of_an_answer(tmp_path: Path) -> None:
+    body = _sse(_thinking_delta(THINKING), _delta("  \n", finish="length"))
+    stream = _model(_settings(tmp_path, LLM_MODEL="mistral-large-4-0"), Recorder(_stream_reply(body))).stream(MESSAGES)
+    with pytest.raises(ChatError, match="'mistral-large-4-0' sent reasoning \\(a thinking chunk\\) instead of answer"):
+        list(stream)
+
+
+@pytest.mark.parametrize("model", ["mistral-medium-2604", "mistral-large-2512", MODEL])
+def test_a_model_without_a_reasoning_effort_above_none_is_still_refused_its_thinking(tmp_path: Path, model) -> None:
+    """The protection as before: even with answer text after it, a thinking chunk is refused, never dropped."""
+    body = _sse(_thinking_delta(THINKING), _delta("Cancellation is [1].", "stop"))
+    stream = _model(_settings(tmp_path, LLM_MODEL=model), Recorder(_stream_reply(body))).stream(MESSAGES)
+    with pytest.raises(ChatError, match="sent reasoning"):
+        list(stream)
+
+
+def test_an_unknown_chunk_type_is_refused_as_an_unexpected_shape(tmp_path: Path) -> None:
+    body = _sse(_thinking_delta([{"type": "image_url", "image_url": "x"}]))
+    stream = _model(_settings(tmp_path, LLM_MODEL="mistral-large-4-0"), Recorder(_stream_reply(body))).stream(MESSAGES)
+    with pytest.raises(ChatError, match="unexpected stream event shape"):
+        list(stream)
 
 
 def test_a_4xx_keeps_the_providers_message_apart_from_the_error_text(tmp_path: Path) -> None:
@@ -584,3 +639,63 @@ def test_an_external_base_url_without_https_is_refused_without_its_userinfo(tmp_
     assert "http://api.mistral.ai/v1" in str(excinfo.value)
     assert "fake-user" not in str(excinfo.value)
     assert "fake-pw" not in str(excinfo.value)
+
+
+# Phase 9, after the fix (owner, 2026-11-12): Large 4's reasoning counts toward max_tokens (smoke run: 234 completion
+# tokens for 24 characters), and one question used all 800 before any text (failed call 168).
+
+
+def test_large_4_gets_the_answer_budget_of_every_other_model_plus_a_reasoning_budget(tmp_path: Path) -> None:
+    assert llm.REASONING_TOKENS == {"mistral-large-4-0": 3200}
+    large_4 = _settings(tmp_path, LLM_MODEL="mistral-large-4-0")
+    assert large_4.max_tokens == llm.MAX_TOKENS + 3200 == 4000
+    for model in ("mistral-medium-2604", "mistral-large-2512", MODEL):
+        assert _settings(tmp_path, LLM_MODEL=model).max_tokens == llm.MAX_TOKENS == 800
+    recorder, streamed = Recorder(_json_reply(_completion())), Recorder(_stream_reply(STREAM_BODY))
+    _model(large_4, recorder).complete(MESSAGES)
+    list(_model(large_4, streamed).stream(MESSAGES))
+    assert [sent.body()["max_tokens"] for sent in (recorder, streamed)] == [4000, 4000]
+
+
+def test_only_reasoning_cut_by_the_token_limit_says_so_in_a_whole_reply_too(tmp_path: Path) -> None:
+    payload = _completion(finish="length") | {"model": "mistral-large-4-0"}
+    payload["choices"][0]["message"]["content"] = THINKING
+    model = _model(_settings(tmp_path, LLM_MODEL="mistral-large-4-0"), Recorder(_json_reply(payload)))
+    with pytest.raises(ChatError) as excinfo:
+        model.complete(MESSAGES)
+    assert str(excinfo.value).endswith("instead of answer text: the token limit was reached during reasoning")
+
+
+def test_only_reasoning_without_the_token_limit_keeps_the_general_message(tmp_path: Path) -> None:
+    body = _sse(_thinking_delta(THINKING), _delta("", finish="stop"))
+    stream = _model(_settings(tmp_path, LLM_MODEL="mistral-large-4-0"), Recorder(_stream_reply(body))).stream(MESSAGES)
+    with pytest.raises(ChatError) as excinfo:
+        list(stream)
+    assert str(excinfo.value) == (
+        "mistral: model 'mistral-large-4-0' sent reasoning (a thinking chunk) instead of answer text"
+    )
+
+
+def _documented(content: object, finish: str | None = None, usage: dict | None = None) -> dict:
+    event = {"model": "mistral-large-4-0", "choices": [{"index": 0, "delta": {"content": content}}]}
+    event["choices"][0]["finish_reason"] = finish
+    return event | ({"usage": usage} if usage else {})
+
+
+def _think(text: str, closed: bool = False) -> dict:
+    return {"type": "thinking", "thinking": [{"type": "text", "text": text}]} | ({"closed": True} if closed else {})
+
+
+def test_the_documented_reasoning_stream_keeps_the_first_text_after_the_closing_think_chunk(tmp_path: Path) -> None:
+    """Mistral's reasoning page: a list with a ThinkChunk, then one list with the closing ThinkChunk and the first
+    TextChunk, then plain strings."""
+    body = _sse(
+        _documented([_think("Colours of")]),
+        _documented([_think(" a rainbow.", closed=True), {"type": "text", "text": "Red"}]),
+        _documented(", orange"),
+        _documented(" and yellow.", "stop", {"prompt_tokens": 20, "completion_tokens": 30}),
+    )
+    stream = _model(_settings(tmp_path, LLM_MODEL="mistral-large-4-0"), Recorder(_stream_reply(body))).stream(MESSAGES)
+    assert list(stream) == ["Red", ", orange", " and yellow."]
+    expected = Reply("Red, orange and yellow.", "mistral-large-4-0", 20, 30, "stop", len("Colours of a rainbow."))
+    assert stream.reply == expected
