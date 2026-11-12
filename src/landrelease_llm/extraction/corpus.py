@@ -5,7 +5,9 @@
 
 The corpus is a GeoJSON file of points; the rules file names its ID field, its text field and its reference fields.
 A record keeps the text the model reads (`description`) apart from the reference answers (`reference`) and the point.
-A missing or repeated ID refuses the whole file before anything runs; the refusal gives counts, never a record.
+A missing or repeated ID refuses the whole file before anything runs, and so does an ID a spreadsheet would read as a
+formula (M-28: it is the first column of `extraction.csv`, written unescaped because code reads it back); the refusal
+gives counts, never a record.
 
 The sample: every record of the mine stratum (any of the rules file's conditions on a reference field), and a random
 stratum of `size` minus the mine stratum, at least `random_min`, drawn from the other records by a seeded generator.
@@ -16,6 +18,7 @@ the same IDs.
 import json
 import logging
 import random
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -26,6 +29,10 @@ from landrelease_llm import limits
 from landrelease_llm.extraction.problems import Problem, refuse_if_any
 
 logger = logging.getLogger("landrelease_llm.extraction.corpus")
+
+# M-28 (Phase 10d): a leading =, +, @, tab or carriage return, or - unless the rest is digits, starts a formula.
+FORMULA_START = ("=", "+", "@", "\t", "\r")
+NEGATIVE_WHOLE = re.compile(r"-[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -63,18 +70,28 @@ def _point(geometry: Mapping[str, Any] | None) -> tuple[float, float] | None:
     return float(longitude), float(latitude)
 
 
+def formula_like(identifier: str) -> bool:
+    """An ID a spreadsheet would read as a formula; a negative whole number is not one."""
+    if identifier.startswith(FORMULA_START):
+        return True
+    return identifier.startswith("-") and NEGATIVE_WHOLE.fullmatch(identifier) is None
+
+
 def id_problems(ids: Sequence[str | None], field: str) -> list[Problem]:
-    """A missing or repeated record ID, as counts."""
+    """A missing, formula-like or repeated record ID, as counts."""
     missing = sum(1 for i in ids if i is None)
+    unsafe = sum(1 for i in ids if i is not None and formula_like(i))
     repeated = sum(1 for count in Counter(i for i in ids if i is not None).values() if count > 1)
     problems = [Problem("id_missing", field, f"{missing} record(s) without one")] if missing else []
+    if unsafe:
+        problems.append(Problem("id_unsafe", field, f"{unsafe} record(s) whose ID a spreadsheet reads as a formula"))
     if repeated:
         problems.append(Problem("id_repeated", field, f"{repeated} value(s) used more than once"))
     return problems
 
 
 def read_corpus(path: Path, rules: Mapping[str, Any]) -> list[Record]:
-    """Every record of the corpus file; refused when an ID is missing or repeated."""
+    """Every record of the corpus file; refused when an ID is missing, formula-like or repeated."""
     corpus = rules["corpus"]
     limits.refuse_large(path, limits.GEOJSON_MAX_BYTES)
     features = json.loads(path.read_text(encoding="utf-8"))["features"]
