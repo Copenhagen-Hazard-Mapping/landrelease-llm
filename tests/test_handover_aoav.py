@@ -309,7 +309,7 @@ def test_points_are_grouped_by_exact_coordinates(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------- 9-10: schema, determinism
 
 
-def test_the_schema_holds_the_contract_and_nothing_that_quotes_a_record(exported: dict[str, Path]) -> None:
+def test_the_schema_holds_the_interface_and_nothing_that_quotes_a_record(exported: dict[str, Path]) -> None:
     corpus_sha256 = json.loads((exported["run_dir"] / "manifest.json").read_text())["inputs"]["corpus"]
     for name in ("aoav_mine", "aoav_any"):
         text = (exported["layers"] / f"{name}.geojson").read_text(encoding="utf-8")

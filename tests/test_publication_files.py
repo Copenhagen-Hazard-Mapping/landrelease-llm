@@ -9,6 +9,7 @@ Reads tracked files only; no data.
 
 import fnmatch
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -62,3 +63,21 @@ def test_the_security_policy_states_how_to_report_the_assumptions_and_the_limita
 
 def test_the_readme_links_the_security_policy() -> None:
     assert "[`SECURITY.md`](SECURITY.md)" in (REPO / "README.md").read_text(encoding="utf-8")
+
+
+def test_the_readme_starts_the_container_with_an_env_file_never_a_password_on_the_command_line() -> None:
+    """M-16 (Phase 8): a password given with `-e` stays in the shell history and in `ps`."""
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    run = readme.split("docker run -d", 1)[1].split("```", 1)[0]
+    assert "--env-file " in run
+    assert "POSTGRES_PASSWORD" not in run and "POSTGRES_USER" not in run
+
+
+def test_the_test_image_pins_its_base_by_digest_and_pg_textsearch_by_commit() -> None:
+    """M-16 (Phase 8): a tag can move, a digest and a commit cannot; the build fails if the clone is another commit."""
+    text = (REPO / "docker/testdb/Dockerfile").read_text(encoding="utf-8")
+    froms = re.findall(r"^FROM .*$", text, re.MULTILINE)
+    assert froms and all(re.fullmatch(r"FROM postgis/postgis:18-3\.6@sha256:[0-9a-f]{64}", line) for line in froms)
+    assert re.search(r"^ARG PGTS_COMMIT=[0-9a-f]{40}$", text, re.MULTILINE)
+    assert 'git -C /tmp/pgts checkout --detach "${PGTS_COMMIT}"' in text
+    assert 'test "$(git -C /tmp/pgts rev-parse HEAD)" = "${PGTS_COMMIT}"' in text

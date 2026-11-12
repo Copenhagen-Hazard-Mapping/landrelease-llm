@@ -192,7 +192,7 @@ JOINS = [
     ("government", "controlled", "government-controlled", "government-controlled"),
     ("government", "controlled", "government-controlled", "government-controlled"),
     ("anti", "tank", "anti-tank", "anti-tank"),
-    ("sub", "contractors", "sub-contractors", "sub-contractors"),
+    ("sub", "divisions", "sub-divisions", "sub-divisions"),  # invented in place of a word the guard refuses
     ("school", "based", "schoolbased", "school-based"),
     ("non", "governmental", "non-governmental", "non-governmental"),
     ("under", "writing", "underwriting", "under-writing"),

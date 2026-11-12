@@ -173,14 +173,24 @@ It prints `not set`.
 ### The local container
 
 One container holds the test databases and the development database. It is built from `docker/testdb/`. It listens on
-`127.0.0.1:5433`, and keeps its data in a named volume:
+`127.0.0.1:5433`, and keeps its data in a named volume.
+
+The user and password go in an env file outside the repository, readable by you only, so the password never appears
+on a command line (where the shell history and `ps` would keep it). Write it with an editor, as two lines:
+
+```
+POSTGRES_USER=<db-user>
+POSTGRES_PASSWORD=<local-password>
+```
+
+Then `chmod 600 <path-to>/testdb.env`, and build and start the container:
 
 ```bash
 cd docker/testdb
 docker build --platform linux/amd64 -t landrelease-llm-testdb:18-3.6 .
 docker run -d --platform linux/amd64 --name landrelease-llm-testdb \
   -p 127.0.0.1:5433:5432 \
-  -e POSTGRES_USER=<db-user> -e POSTGRES_PASSWORD=<local-password> \
+  --env-file <path-to>/testdb.env \
   -e POSTGRES_DB=landrelease_llm_admin_test \
   -v landrelease_llm_testdb_data:/var/lib/postgresql \
   landrelease-llm-testdb:18-3.6 postgres -c shared_preload_libraries=pg_textsearch
