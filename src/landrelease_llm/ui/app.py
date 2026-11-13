@@ -25,7 +25,8 @@ The answer is streamed; below it the retrieval used, the flags, the "not in the 
 the numbered sources with their text, note markers as `(note n)` (`answer.display`). Question, answer and source
 text are shown as plain text, never Markdown (D2, M-02: no image, no link, no markup from a model or a document),
 with `dir="auto"`, so Arabic reads right to left; a source's expander label is Markdown-escaped. Every answer and
-every failed call is recorded.
+every failed call is recorded. Beneath the subtitle, on every run, the AI notice (`answer.display.AI_NOTICE`) as
+plain text; it is never sent to the model or recorded.
 
 The embedding model is loaded once per process (`st.cache_resource`), after `HF_HUB_OFFLINE` defaults to 1 (F3).
 Retrieval, prompt, model and record are `landrelease_llm.answer`'s, as for `ask --answer`; this page only shows them.
@@ -53,7 +54,7 @@ from landrelease_llm.answer.answer import (
     prepare_with,
     sendable_documents,
 )
-from landrelease_llm.answer.display import flags_label, retrieval_label, shown_text, tokens_label
+from landrelease_llm.answer.display import AI_NOTICE, flags_label, retrieval_label, shown_text, tokens_label
 from landrelease_llm.answer.llm import (
     MODEL_KEY,
     ChatError,
@@ -351,6 +352,7 @@ def main() -> None:
     st.set_page_config(page_title=TITLE)
     st.title(TITLE)
     st.markdown(SUBTITLE)
+    _show_text(AI_NOTICE)
     refused = serving.refusal(st.get_option)
     if refused is not None:
         st.error(f"Not started: {refused}")

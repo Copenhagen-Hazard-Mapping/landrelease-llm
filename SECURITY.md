@@ -34,6 +34,9 @@ repository ships no documents: you ingest documents of your own, described in yo
   refused unless they point to loopback; Alembic's `-x target=production` reads `DATABASE_URL` from the operator's
   own shell only. The local model must be served on loopback. The local clients ignore proxy variables; the
   OpenAI-compatible client honours them, since it carries public text only.
+- **Personal data is the operator's to manage.** The documents and the incident corpus can contain personal data.
+  What masking covers, where the tool stores such data and what to delete are listed under
+  [Personal data](README.md#personal-data) in the README.
 - **Private material stays outside the repository.** The private rules folder, the names file for masking
   (`MASK_NAMES_FILE`), the extraction outputs, the handover layers, the ingestion and ontology reports and the
   evaluation questions are refused inside the repository. Keep them, with your documents, in a folder next to the

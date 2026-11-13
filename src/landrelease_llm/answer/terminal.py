@@ -14,7 +14,8 @@ external model is asked only when the operator adds its entry to the rules and n
 
 The same answer as the interface: retrieval, prompt and model through `answer.answer`; the answer streamed to the
 terminal, then the retrieval used, the flags, the "not in the sources" state, the token counts and the numbered
-sources with an excerpt (note markers as `(note n)`, as in the interface: `answer.display`); every answer and every
+sources with an excerpt (note markers as `(note n)`, as in the interface: `answer.display`) and the AI notice, printed
+only, never recorded; every answer and every
 failed call recorded with the code revision (`--code-revision`, else `LANDRELEASE_CODE_REVISION`). The code
 revision and the model settings are checked before the embedding model loads. Against the development database, as
 `ask`.
@@ -31,7 +32,7 @@ from typing import Any
 import psycopg
 
 from landrelease_llm.answer.answer import Answered, Prepared, finish, prepare_with
-from landrelease_llm.answer.display import excerpt, flags_label, retrieval_label, tokens_label
+from landrelease_llm.answer.display import AI_NOTICE, excerpt, flags_label, retrieval_label, tokens_label
 from landrelease_llm.answer.llm import ChatError, ChatModel, OpenAICompatibleChatModel, Provider
 from landrelease_llm.answer.models import OLLAMA, mistral_settings, model_choices
 from landrelease_llm.answer.ollama import OllamaAnswerModel, ollama_settings
@@ -76,6 +77,7 @@ def report(answered: Answered, answer_id: int) -> list[str]:
     lines.append(f"tokens: {tokens_label(answered.reply)}")
     lines.append("sources:")
     lines += [_source_line(source) for source in answered.prepared.sources]
+    lines.append(AI_NOTICE)
     lines.append(f"recorded as answer {answer_id}")
     return lines
 

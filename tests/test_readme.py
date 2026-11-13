@@ -132,3 +132,66 @@ def test_the_pilot_sentence_names_the_rules_files_passes_and_the_option_for_fewe
     assert "`--passes` runs fewer, for example `--passes off-1 off-2`" in text
     passes = load_extraction_rules()["pilot"]["passes"]
     assert [(entry["name"], entry["think"]) for entry in passes] == [("off-1", False), ("off-2", False), ("on", True)]
+
+
+# Personal data (release addition, 2026-11-13): one section in the README, linked from SECURITY.md; every table,
+# setting and file it names exists, and every table the code writes is either named there or known to hold no text.
+
+SECURITY = REPO / "SECURITY.md"
+SCHEMA_FILES = [REPO / "db" / "rag_schema.sql", *sorted((REPO / "migrations" / "versions").glob("*.py"))]
+TABLE = re.compile(r"`((?:rag|extraction|ontology)\.[a-z_]+)`")  # in backticks; `extraction.csv` is a file
+FILE_SUFFIXES = (".csv", ".json", ".jsonl")
+SETTING = re.compile(r"\b([A-Z][A-Z0-9_]*_(?:DIR|FILE))\b")
+#: Tables the code writes that hold no text from a document, a record or a question: ontology and vocabulary rows,
+#: concept tags, retrieval scores and grades.
+NO_PERSONAL_TEXT = {
+    "ontology.concept",
+    "ontology.concept_label",
+    "rag.concept_role",
+    "rag.chunk_concept",
+    "rag.retrieval_run",
+    "rag.retrieval_result",
+    "rag.eval_judgment",
+    "extraction.current",
+}
+
+
+def _created_tables() -> set[str]:
+    text = "\n".join(path.read_text(encoding="utf-8") for path in SCHEMA_FILES)
+    return set(re.findall(r"CREATE TABLE ((?:rag|extraction|ontology)\.[a-z_]+)", text))
+
+
+def _written_tables() -> set[str]:
+    text = "\n".join(path.read_text(encoding="utf-8") for path in (REPO / "src").rglob("*.py"))
+    return set(re.findall(r"(?:INSERT INTO|UPDATE) ((?:rag|extraction|ontology)\.[a-z_]+)", text))
+
+
+def test_the_personal_data_section_is_in_the_contents_and_security_links_to_it() -> None:
+    readme = _readme()
+    assert "- [Personal data](#personal-data)" in readme
+    assert "\n## Personal data\n" in readme
+    assert "README.md#personal-data" in SECURITY.read_text(encoding="utf-8")
+
+
+def test_the_personal_data_section_names_only_tables_and_settings_that_exist() -> None:
+    section = _section(_readme(), "Personal data")
+    named = {name for name in TABLE.findall(section) if not name.endswith(FILE_SUFFIXES)}
+    assert named and named <= _created_tables(), sorted(named - _created_tables())
+    settings = set(SETTING.findall(section))
+    example = (REPO / ".env.example").read_text(encoding="utf-8")
+    assert settings and all(re.search(rf"^#? ?{key}=", example, flags=re.MULTILINE) for key in settings)
+
+
+def test_every_table_the_code_writes_is_named_in_the_personal_data_section_or_holds_no_text() -> None:
+    named = set(TABLE.findall(_section(_readme(), "Personal data")))
+    written = _written_tables()
+    assert written, "no INSERT or UPDATE found in src/"
+    assert written - NO_PERSONAL_TEXT <= named, sorted(written - NO_PERSONAL_TEXT - named)
+
+
+def test_the_personal_data_section_names_the_masking_and_its_limits_and_makes_no_legal_claim() -> None:
+    section = _flat(_section(_readme(), "Personal data"))
+    for phrase in ("`MASK_NAMES_FILE`", "can miss names", "`[PERSON-1]`", "only documents marked `public`"):
+        assert phrase in section, phrase
+    for claim in ("GDPR", "compliant", "compliance", "lawful", "legal advice"):
+        assert claim.lower() not in section.lower(), claim
