@@ -13,6 +13,8 @@ import pytest
 from landrelease_llm.answer import llm, smoke
 from landrelease_llm.answer.llm import ChatError, FakeChatModel, Message, Reply
 
+MISTRAL_URL = "https://api.mistral.ai/v1"
+
 
 def test_the_smoke_prompt_is_fixed_and_holds_no_document_text() -> None:
     assert smoke.SMOKE_MESSAGES == (
@@ -61,6 +63,7 @@ def test_the_smoke_command_reports_the_effort_the_table_gives_the_model(
 ) -> None:
     monkeypatch.setenv("LLM_MODEL", "mistral-large-4-0")
     monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-smoke")
+    monkeypatch.setenv("LLM_BASE_URL", MISTRAL_URL)
     monkeypatch.setattr(smoke, "OpenAICompatibleChatModel", lambda settings: Closable(["Red."], settings.model))
     assert smoke.main([]) == 0
     assert capsys.readouterr().out.splitlines()[-2:] == [
@@ -72,6 +75,7 @@ def test_the_smoke_command_reports_the_effort_the_table_gives_the_model(
 def test_a_missing_model_is_refused_before_any_request(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.delenv("LLM_MODEL", raising=False)
     monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-smoke")
+    monkeypatch.setenv("LLM_BASE_URL", MISTRAL_URL)
     assert smoke.main([]) == 2
     assert "LLM_MODEL" in capsys.readouterr().err
 
@@ -95,6 +99,7 @@ def test_a_refused_request_prints_the_providers_message(monkeypatch: pytest.Monk
     """Owner, 2026-10-12: not only "HTTP 400"; the answer record still stores only the error class."""
     monkeypatch.setenv("LLM_MODEL", "mistral-large-4-0")
     monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-smoke")
+    monkeypatch.setenv("LLM_BASE_URL", MISTRAL_URL)
     monkeypatch.setattr(smoke, "OpenAICompatibleChatModel", Refusing)
     assert smoke.main([]) == 1
     assert capsys.readouterr().err == (
@@ -107,7 +112,7 @@ def test_the_smoke_command_takes_the_model_from_env_file(
 ) -> None:
     """Owner, 2026-10-12: `LLM_MODEL` in `.env` reaches every entry point; here it gets as far as the request."""
     env_file = tmp_path / ".env"
-    env_file.write_text("LLM_MODEL=mistral-large-4-0\n")
+    env_file.write_text(f"LLM_MODEL=mistral-large-4-0\nLLM_BASE_URL={MISTRAL_URL}\n")
     monkeypatch.setattr(llm, "ENV_FILE", env_file)
     monkeypatch.delenv("LLM_MODEL", raising=False)
     monkeypatch.delenv("LLM_BASE_URL", raising=False)
@@ -116,3 +121,15 @@ def test_the_smoke_command_takes_the_model_from_env_file(
     monkeypatch.setattr(smoke, "OpenAICompatibleChatModel", lambda settings: seen.append(settings.model) or Refusing(0))
     assert smoke.main([]) == 1
     assert seen == ["mistral-large-4-0"]
+
+
+def test_without_llm_base_url_no_request_is_made(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    """Owner, 2026-11-13 (M-11): the smoke command reaches an external API only when `LLM_BASE_URL` names it."""
+    monkeypatch.setenv("LLM_MODEL", "mistral-large-4-0")
+    monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-smoke")
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    made: list[object] = []
+    monkeypatch.setattr(smoke, "OpenAICompatibleChatModel", lambda settings: made.append(settings))
+    assert smoke.main([]) == 2
+    assert "LLM_BASE_URL is not set" in capsys.readouterr().err
+    assert made == []

@@ -22,13 +22,18 @@ repository ships no documents: you ingest documents of your own, described in yo
   loopback hosts only, keep CORS and XSRF protection on, and keep the agent API off.
 - **Remote access only through an SSH tunnel** to that loopback port. Never publish the port.
 - **No login.** Anyone who can reach the port can use the interface, its documents and its model choices.
+- **The local model only, by default.** The committed rules (`answer/rules/answer.json`) offer only the local model,
+  and no command sends a document passage to an external API: the Ask page and `ask --answer` use the rules' entries,
+  and without `LLM_BASE_URL` no API request is made. An operator who adds an external entry and sets `LLM_BASE_URL`
+  opts in; such an entry may be sent `public` documents only.
 - **The sensitivity of each document is the operator's call.** A document's `sensitivity` in `documents.json` decides
-  which model may receive it: the local model may receive public and internal documents, the Mistral API public ones
-  only. The code enforces the allowlists; it cannot tell whether a label is right.
-- **Local services only, except the Mistral API.** The database URLs read from `.env` are refused unless they point to
-  loopback; Alembic's `-x target=production` reads `DATABASE_URL` from the operator's own shell only. The local model
-  must be served on loopback. The local clients ignore proxy variables; the Mistral client honours them, since it
-  carries public text only.
+  which model may receive it: the local model may receive public and internal documents, an external model public
+  ones only. Mark a document `public` only if its terms allow sending it to an external API. The code enforces the
+  allowlists; it cannot tell whether a label is right.
+- **Local services only, unless the operator configures an external API.** The database URLs read from `.env` are
+  refused unless they point to loopback; Alembic's `-x target=production` reads `DATABASE_URL` from the operator's
+  own shell only. The local model must be served on loopback. The local clients ignore proxy variables; the
+  OpenAI-compatible client honours them, since it carries public text only.
 - **Private material stays outside the repository.** The private rules folder, the names file for masking
   (`MASK_NAMES_FILE`), the extraction outputs, the handover layers, the ingestion and ontology reports and the
   evaluation questions are refused inside the repository. Keep them, with your documents, in a folder next to the

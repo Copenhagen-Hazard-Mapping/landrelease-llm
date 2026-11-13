@@ -115,10 +115,7 @@ def test_the_data_policys_functions_exist_under_their_names() -> None:
         assert f"`{name}`" in section
         assert callable(getattr(module, name))
     rules = load_answer_rules()["models"]
-    assert (rules["gemma-local"]["sensitivity"], rules["mistral-api"]["sensitivity"]) == (
-        ["public", "internal"],
-        ["public"],
-    )
+    assert {key: entry["sensitivity"] for key, entry in rules.items()} == {"gemma-local": ["public", "internal"]}
 
 
 def test_the_readmes_links_into_the_extraction_document_resolve() -> None:

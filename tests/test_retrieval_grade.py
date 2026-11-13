@@ -37,7 +37,7 @@ from landrelease_llm.retrieval.retrieve import retrieve
 from landrelease_llm.retrieval.search import Hit
 
 REPO = Path(__file__).resolve().parents[1]
-VIEW = ChunkView(7, "A synthetic report", ("REMOVED", "NORTH FIELD"), 4, 5, "Findings: markers.")
+VIEW = ChunkView(7, "A synthetic report", ("3. SURVEYED AREAS", "NORTH FIELD"), 4, 5, "Findings: markers.")
 
 
 def _write(tmp_path: Path, *lines: str) -> Path:
@@ -105,7 +105,7 @@ def test_the_blind_order_is_a_permutation_fixed_by_seed_and_question_not_by_inpu
 def test_a_chunk_is_shown_with_document_headings_pages_and_text_but_no_method_rank_or_score() -> None:
     text = format_chunk(VIEW, number=2, total=5)
 
-    for part in ("2/5", "A synthetic report", "REMOVED", "NORTH FIELD", "4", "5", "Findings: markers."):
+    for part in ("2/5", "A synthetic report", "3. SURVEYED AREAS", "NORTH FIELD", "4", "5", "Findings: markers."):
         assert part in text
     for hidden in ("bm25", "dense", "rrf", "rank", "score"):
         assert hidden not in text.lower()

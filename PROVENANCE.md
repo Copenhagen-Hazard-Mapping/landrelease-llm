@@ -44,7 +44,7 @@ it decides, and the source.
 - **File:** `marker_exceptions.json` in the private rules folder (`PRIVATE_RULES_DIR`; moved out of the repository in
   Phase 6b, M-12).
 - **Decides:** note markers the reader's rule cannot find, matched by a short text around the place, never by position.
-- **Source:** the owner's review of the REMOVED report, 2026-10-06: notes 8 and 77, each checked against the
+- **Source:** the owner's review of the report (under its publisher's copyright), 2026-10-06: notes 8 and 77, each checked against the
   note's text.
 
 ### Reviewed glossary headwords
@@ -55,12 +55,12 @@ it decides, and the source.
 - **Source:** the owner's review of the 359 headwords against the PDF, 2026-10-06, corrected for G1 (`Foreword` is front
   matter) and G2 (`victim`, `victim assistance`); fingerprint written 2026-10-07.
 
-### Reviewed REMOVED section headings
+### Reviewed section headings of the report
 
 - **File:** `src/landrelease_llm/prose/rules/reviewed_sections.json` — a fingerprint only: the count, the SHA-256 of
   the list (one heading per line) and one SHA-256 per heading, each normalised (apostrophes, whitespace, note markers);
   no report text.
-- **Decides:** what VP.5c of `scripts/check_prose_ingestion.py` compares the stored REMOVED section headings with, and
+- **Decides:** what VP.5c of `scripts/check_prose_ingestion.py` compares the stored section headings of the report with, and
   where VP.5b's chapter boundaries lie.
 - **Source:** the owner's list of the report's ten section headings and the five items of section 10, reviewed against
   the PDF, 2026-10-07; fingerprint written 2026-10-07.
@@ -95,16 +95,18 @@ Each read from the installed package's metadata; added in the Gate 1 phase that 
 - This repository ships no third-party documents. Each operator ingests documents of their own and records each
   document's terms of use (`data_terms`), with its sensitivity, in their own private documents list (`documents.json`
   in the private rules folder; its schema is in `private_rules.example/`).
-- Only documents whose terms are public may be sent to an external API. Mark only those `public`: the code sends no
-  other document to an external provider (see the README's data policy).
+- The committed configuration offers only the local model, so no document passage goes to an external API (owner,
+  2026-11-13). An operator who adds an external model may send it only documents marked `public`; mark a document
+  `public` only if its terms allow that (see the README's data policy).
 
 ### Headings and terms from the owner's documents in the tests
 
-The tests of the reader, the chunker, the stores and the tagging use short strings from two of the owner's documents,
+The tests of the reader, the chunker, the stores and the tagging use short strings from one of the owner's documents,
 as the structure the code must recognise:
 
-- **Section headings** of the REMOVED report "REMOVED". Source: REMOVED.
 - **Glossary headwords**, multi-word terms of IMAS 04.10, Glossary of mine action terms, definitions and
   abbreviations (Edition 2, Amendment 13). Source: the International Mine Action Standards.
 
-Place names in that test text are replaced with invented ones.
+The report's section headings, which these tests used before, are replaced with invented headings of the same shape
+(numbered, capitals), and so is its title (2026-11-13). Place names in the test text are invented too. The two
+fingerprint files above hold hashes only, no text.

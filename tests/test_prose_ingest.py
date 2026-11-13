@@ -32,10 +32,10 @@ RULE = {
 LINES = [
     ("1. SUMMARY", True, 12),
     ("Mines were sown.", False, 12),
-    ("REMOVED", True, 12),
+    ("2. CONTEXT", True, 12),
     ("Casualties rose.", False, 12),
     ("3. RECOMMENDATIONS", True, 12),
-    ("REMOVED", True, 12),
+    ("1. TRAINING", True, 12),
     ("Educate.", False, 12),
     ("2. MARKING", True, 12),
     ("Mark.", False, 12),
@@ -106,7 +106,7 @@ def test_a_pdf_over_its_cap_stops_ingestion_with_one_line_naming_the_file_and_th
 @pytest.mark.parametrize(
     ("broken", "named"),
     [
-        ("REMOVED", "chapters: 1 of 3 found in sequence; missing [2]"),
+        ("2. CONTEXT", "chapters: 1 of 3 found in sequence; missing [2]"),
         ("3. ERADICATION", "items: 2 of 4 found in sequence; missing [3]"),
     ],
 )

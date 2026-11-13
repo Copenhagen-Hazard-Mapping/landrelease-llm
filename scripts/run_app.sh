@@ -10,8 +10,8 @@
 # As scripts/run_ui.sh: sets LANDRELEASE_CODE_REVISION from `git rev-parse --short HEAD`, with "-dirty" appended
 # when `git status --porcelain` lists anything; sets HF_HUB_OFFLINE=1 unless it is already set; and starts
 # Streamlit from the repository root, so it reads the repository's .streamlit/config.toml (127.0.0.1, headless,
-# usage statistics off). Without a revision from git nothing starts. The Ask page offers the local model, the
-# default, and Mistral when the key is exported (`with_mistral landrelease-llm/scripts/run_app.sh`), as run_ui.sh.
+# usage statistics off). Without a revision from git nothing starts. The Ask page offers the models of
+# answer/rules/answer.json: the local model only, unless the operator adds an external entry (M-11), as run_ui.sh.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

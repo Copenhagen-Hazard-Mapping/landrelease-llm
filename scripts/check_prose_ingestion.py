@@ -29,9 +29,9 @@ reopened in the P3 follow-up, 2026-10-06). Each document is read as the ingestio
   information. The chapter boundaries come from the owner's reviewed list, not from the chunker's rule (F9, owner,
   2026-10-07): each reviewed heading is found in the source by its hash (one line, or a line joined with the next),
   all fifteen exactly once and in order; no entry may run past the next reviewed heading.
-- VP.5c (F9): the stored REMOVED section headings — each chapter, first in a heading path, and each item, second when
-  numbered, in order of first appearance, normalised — equal the owner's reviewed list: their fingerprint is compared
-  with `rules/reviewed_sections.json`, and a mismatch names the first differing position.
+- VP.5c (F9): the stored section headings of the report — each chapter, first in a heading path, and each item, second
+  when numbered, in order of first appearance, normalised — equal the owner's reviewed list: their fingerprint is
+  compared with `rules/reviewed_sections.json`, and a mismatch names the first differing position.
 - VP.6: documents without `data_terms`.
 - A4: no reviewed name variant occurs, as a substring, in any chunk's content, context or heading path.
 """
@@ -309,7 +309,7 @@ def _stored_sections(stored: Stored) -> list[str]:
 
 
 def check_sections(stored: Stored) -> bool:
-    """VP.5c (F9): the stored REMOVED section headings equal the owner's reviewed list, by fingerprint."""
+    """VP.5c (F9): the stored section headings of the report equal the owner's reviewed list, by fingerprint."""
     sections, reviewed = _stored_sections(stored), load_reviewed_sections()
     differs = first_difference(sections, reviewed)
     verdict = "equal to the reviewed list" if differs is None else f"first difference at position {differs}"

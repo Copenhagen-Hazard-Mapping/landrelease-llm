@@ -42,7 +42,7 @@ META = {
 LINES = [
     "1. SECTION",
     "2. SECTION",
-    "REMOVED",
+    "3. SURVEYED AREAS",
     "A. Zedmoor Governorate",
     "NORTH FIELD",
     "Ref: 1",
@@ -173,7 +173,7 @@ def test_a_document_and_its_chunks_are_stored_with_offsets_pages_headings_and_te
     assert [row[5][-1] for row in stored] == [
         "1. SECTION",
         "2. SECTION",
-        "A. Zedmoor Governorate",  # with `REMOVED`, heading only, at its start (group 4)
+        "A. Zedmoor Governorate",  # with `3. SURVEYED AREAS`, heading only, at its start (group 4)
         "NORTH FIELD",
     ]
     assert all(row[3] == row[4] == 1 and row[1] < row[2] and row[6] > 0 for row in stored)

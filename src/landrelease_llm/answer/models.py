@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """The models the Ask page offers (Gate 1 package F, owner, 2026-10-16), from `answer/rules/answer.json`'s `models`
-block: a local model served by Ollama and Mistral over its API, the default named by `default_model`.
+block, the default named by `default_model`. The committed block holds only the local model served by Ollama (M-11,
+owner, 2026-11-13); an operator may add a Mistral entry, which this module still checks and serves.
 
 Each model has its own documents: an explicit `sensitivity` list. Loading refuses a list outside retrieval's own
 (`retrieval/rules/retrieval.json`), and for the API model a list outside `external_sensitivity`, so an internal

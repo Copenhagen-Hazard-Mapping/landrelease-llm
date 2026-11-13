@@ -26,7 +26,7 @@ PATTERNS = [
 ]
 REPORT = (
     "Karim Aziz, 25, from Zedbrook stepped on a mine. Leyla Omar, aged 9, from Zedcombe lost a leg. "
-    "Karim Aziz later spoke to us; Karim said the field was unmarked. REMOVED, 1992, from Zedmoor."
+    "Karim Aziz later spoke to us; Karim said the field was unmarked. Field Survey Office, 1992, from Zedmoor."
 )
 
 
@@ -95,7 +95,7 @@ def test_masking_gives_each_person_one_stable_token_by_first_appearance() -> Non
 
     assert masked == (
         "[PERSON-1], 25, from Zedbrook stepped on a mine. [PERSON-2], aged 9, from Zedcombe lost a leg. "
-        "[PERSON-1] later spoke to us; [PERSON-1] said the field was unmarked. REMOVED, 1992, from Zedmoor."
+        "[PERSON-1] later spoke to us; [PERSON-1] said the field was unmarked. Field Survey Office, 1992, from Zedmoor."
     )
     assert [(REPORT[s:e], token) for s, e, token in spans] == [
         ("Karim Aziz", "[PERSON-1]"),

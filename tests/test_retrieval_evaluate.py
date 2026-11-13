@@ -72,12 +72,12 @@ def test_the_table_names_the_set_its_size_and_authors_and_shows_the_methods_side
 
 
 def test_a_ranked_row_shows_rank_score_document_headings_pages_and_the_first_200_characters_on_one_line() -> None:
-    view = ChunkView(7, "A synthetic report", ("REMOVED", "NORTH FIELD"), 4, 5, "Findings:\n" + "x" * 300)
+    view = ChunkView(7, "A synthetic report", ("3. SURVEYED AREAS", "NORTH FIELD"), 4, 5, "Findings:\n" + "x" * 300)
 
     row = format_row(2, Hit(7, 0.123456), view)
 
     assert "\n" not in row
-    assert row.startswith("2. 0.1235 | A synthetic report | REMOVED > NORTH FIELD | pages 4–5 | ")
+    assert row.startswith("2. 0.1235 | A synthetic report | 3. SURVEYED AREAS > NORTH FIELD | pages 4–5 | ")
     assert row.endswith("Findings: " + "x" * 190)
 
 

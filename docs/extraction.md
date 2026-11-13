@@ -53,8 +53,8 @@ Every input is a path in `.env`. The source files stay outside the repository.
 | `DEV_DATABASE_URL` | The development database, for `load` only, under the local guard |
 
 The model, its pinned digest prefix, the options, the seeds, the timeouts and the corpus's field names live in
-`src/landrelease_llm/extraction/rules/extraction.json`, not in `.env`. So `LLM_MODEL` and `LLM_BASE_URL`, which are
-the Ask page's, can never send extraction text anywhere.
+`src/landrelease_llm/extraction/rules/extraction.json`, not in `.env`. So `LLM_MODEL` and `LLM_BASE_URL`, which only
+an external model the operator configures reads, can never send extraction text anywhere.
 
 ### The commands
 
@@ -426,12 +426,9 @@ The script starts the two-page app on `127.0.0.1:8501`: Ask, the default page, a
 
 - **It sets two variables:** the code revision from git (with `-dirty` for uncommitted changes), and
   `HF_HUB_OFFLINE`.
-- **The key, for Mistral on the Ask page:** start the script through `with_mistral` (`with_mistral scripts/run_app.sh`),
-  which passes the key to that command only.
-
-**Ask** answers questions from the retrieved documents. It uses Gemma 4 26B A4B locally by default, and Mistral Large
-4 through the API on request. Each model has its own documents: Gemma may be sent public and internal documents,
-Mistral public ones only. See the README's [The web interface](../README.md#the-web-interface).
+**Ask** answers questions from the retrieved documents with Gemma 4 26B A4B, locally; it may be sent public and
+internal documents. No external model is offered unless the operator adds one, which is then sent public documents
+only. See the README's [The web interface](../README.md#the-web-interface).
 
 **Extraction** shows the runs in `EXTRACT_OUTPUT_DIR`, from top to bottom:
 

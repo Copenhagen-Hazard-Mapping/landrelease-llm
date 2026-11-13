@@ -152,7 +152,7 @@ def test_a_document_without_notes_keeps_its_bracketed_numbers_everywhere() -> No
     """The IMAS 07.11 case: 11 bracketed numbers that are not markers."""
     document = _doc(
         *_before(3),
-        ("REMOVED", True, 12),
+        ("3. SURVEYED AREAS", True, 12),
         ("NORTH FIELD: Mines",),
         ("Ref: 1",),
         ("Findings: as in [3] and [4].",),

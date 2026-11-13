@@ -9,7 +9,7 @@ Three kinds of structure, chosen by the document's rule (owner, 2026-09-29/30):
   next run or letter heading (`[ W ]`, a marker in no unit); an abbreviation line in the run stays in
   the term's text, not in its headword. Then Annex A, numbered, `heading_path` starting with its heading;
   then the amendment record as one unit, cut at its amendment numbers in sequence.
-- `report` (REMOVED): chapters found by numbering sequence — a bold line at the chapter size starting with the next
+- `report`: chapters found by numbering sequence — a bold line at the chapter size starting with the next
   expected number, any characters after it, a title wrapped onto one bold line in capitals — and the numbered
   items of one chapter the same way, under it (owner, 2026-10-07); a report whose chapters or items do not count
   1 … the expected number is refused (`StructureError`), naming the missing number. Governorate sections as

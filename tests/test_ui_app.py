@@ -44,7 +44,7 @@ ENVIRON = {
     "MISTRAL_API_KEY": "sk-FAKE-ui",
 }
 TYPES = {"vocab-document-type:report": "report", "vocab-document-type:standard": "standard"}
-DOCUMENTS = [("REMOVED", "report"), ("IMAS 07.11 Land release", "standard")]
+DOCUMENTS = [("Field Report on Marked Areas", "report"), ("IMAS 07.11 Land release", "standard")]
 SOURCES = (
     Source(1, 0.03, ChunkView(2, "Title p1", ("A", "B"), 4, 5, "Cancellation applies [38] to land."), "public", True),
     Source(2, 0.02, ChunkView(1, "Title p2", (), None, None, "Costs were $5 and <b>high</b>."), "public"),
@@ -146,6 +146,14 @@ class Local:
 
 LOCAL_MODEL = "gemma4-26b:q4km"
 COMMITTED_RULES = prompt.load_answer_rules()
+#: The Mistral entry as an operator would add it to `answer.json`; the committed rules hold none (M-11, 2026-11-13).
+API_ENTRY = {
+    "label": "Mistral Large 4 (API)",
+    "labelled_model": "mistral-large-4-0",
+    "client": "openai_compatible",
+    "sensitivity": ["public"],
+}
+OPERATOR_RULES = COMMITTED_RULES | {"models": COMMITTED_RULES["models"] | {"mistral-api": API_ENTRY}}
 
 
 @pytest.fixture
@@ -160,7 +168,7 @@ def stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[Stack]:
     monkeypatch.setattr(answer, "sendable_documents", fakes.sendable_documents)
     monkeypatch.setattr(answer, "prepare", fakes.prepare)
     monkeypatch.setattr(answer, "prepare_with", fakes.prepare_with)
-    monkeypatch.setattr(prompt, "load_answer_rules", lambda: COMMITTED_RULES | {"default_model": "mistral-api"})
+    monkeypatch.setattr(prompt, "load_answer_rules", lambda: OPERATOR_RULES | {"default_model": "mistral-api"})
     monkeypatch.setattr(ollama, "OllamaAnswerModel", lambda settings: fakes.local)
     monkeypatch.setattr(st, "spinner", fakes.spinner)
     monkeypatch.setattr(record, "record_answer", fakes.record_answer)
@@ -203,7 +211,7 @@ def test_the_page_is_the_landrelease_assistant_with_one_line_beneath(stack: Stac
 def test_the_sidebar_lists_the_documents_the_model_may_be_sent_and_the_filter_says_empty_is_all(stack: Stack) -> None:
     page = _page()
     assert page.sidebar.multiselect[0].label == "Document types (empty: all)"
-    assert _html(page.sidebar) == ["<ul><li>REMOVED</li><li>IMAS 07.11 Land release</li></ul>"]
+    assert _html(page.sidebar) == ["<ul><li>Field Report on Marked Areas</li><li>IMAS 07.11 Land release</li></ul>"]
 
 
 def test_beyond_ten_documents_the_sidebar_counts_them_per_type(stack: Stack) -> None:
@@ -385,12 +393,28 @@ def test_a_database_failure_while_answering_is_shown_and_nothing_is_recorded(
 
 
 def _committed_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The committed rules, Gemma the default."""
-    monkeypatch.setattr(prompt, "load_answer_rules", lambda: COMMITTED_RULES)
+    """The committed rules with the operator's Mistral entry added, Gemma the default."""
+    monkeypatch.setattr(prompt, "load_answer_rules", lambda: OPERATOR_RULES)
 
 
 def _model_captions(page: AppTest) -> list[str]:
     return [caption.value for caption in page.caption if caption.value.startswith("Model: ")]
+
+
+def test_the_committed_rules_offer_only_gemma_even_with_mistral_configured_and_nothing_reaches_an_api(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Owner, 2026-11-13 (M-11): with the committed rules the page offers the local model only, although the
+    environment names the Mistral API, a model and a key; no API client is made."""
+    monkeypatch.setattr(prompt, "load_answer_rules", lambda: COMMITTED_RULES)
+    made: list[object] = []
+    monkeypatch.setattr(llm, "OpenAICompatibleChatModel", lambda settings: made.append(settings) or stack.model)
+    page = _ask(_page(), "What is cancellation?")
+    assert page.exception == []
+    radio = page.sidebar.radio[0]
+    assert (radio.options, radio.value) == (["Gemma 4 26B A4B (local)"], "gemma-local")
+    assert (stack.providers, stack.sent_allowed) == (["local"], [["public", "internal"]])
+    assert (made, stack.model.sent) == ([], [])
 
 
 def test_the_sidebar_offers_both_models_gemma_first_and_by_default_with_its_documents(

@@ -140,8 +140,13 @@ def test_the_entry_points_read_the_settings_env_file_and_the_tests_never_the_dev
     assert not llm.ENV_FILE.exists()
 
 
-def test_the_base_url_defaults_to_mistral(tmp_path: Path) -> None:
-    assert _settings(tmp_path, LLM_BASE_URL="").base_url == MISTRAL_URL
+@pytest.mark.parametrize(
+    "environ", [_environ(LLM_BASE_URL=""), _environ() | {"LLM_BASE_URL": ""}], ids=["unset", "empty"]
+)
+def test_a_missing_base_url_is_refused_rather_than_taken_to_be_the_mistral_api(tmp_path: Path, environ: dict) -> None:
+    """Owner, 2026-11-13 (M-11): an external API is reached only when the operator names it in `LLM_BASE_URL`."""
+    with pytest.raises(ConfigError, match="LLM_BASE_URL is not set"):
+        ChatSettings.from_environment(environ, tmp_path / ".env")
 
 
 @pytest.mark.parametrize("model", ["mistral-small-latest", "latest"])

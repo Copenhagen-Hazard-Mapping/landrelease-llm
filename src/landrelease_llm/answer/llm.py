@@ -16,10 +16,11 @@ only counted (Phase 9, owner, 2026-11-12), from any other model it is refused; a
 text is refused either way. Unknown fields of an event are ignored.
 
 `LLM_MODEL` and `LLM_BASE_URL` come from `.env` or the process environment, which wins (owner, 2026-10-12), so one
-`.env` line sets the model for every entry point. The key (`MISTRAL_API_KEY`) comes from the process environment only;
-`.env` holding it is refused. It is sent only as
-the `Authorization` header and appears in no `repr`, exception message or log record: an error carries the HTTP status
-or the class of the transport error, never the response body. On a 4xx the provider's own message is kept apart, in
+`.env` line sets the model for every entry point. Neither has a default: without `LLM_BASE_URL` no request is made,
+so an external API is reached only when the operator names it (owner, 2026-11-13, M-11). The key (`MISTRAL_API_KEY`)
+comes from the process environment only; `.env` holding it is refused. It is sent only as the `Authorization` header
+and appears in no `repr`, exception message or log record: an error carries the HTTP status or the class of the
+transport error, never the response body. On a 4xx the provider's own message is kept apart, in
 `ChatError.provider_message` with the key removed, for the smoke command to print; it is in no error text and no
 record.
 
@@ -50,7 +51,6 @@ logger = logging.getLogger("landrelease_llm.answer.llm")
 
 BASE_URL_KEY = "LLM_BASE_URL"
 MODEL_KEY = "LLM_MODEL"
-MISTRAL_BASE_URL = "https://api.mistral.ai/v1"
 MAX_TOKENS = 800  # completion tokens (Q2)
 TIMEOUT_S = 60.0  # seconds, each of read, write and pool (Q2)
 CONNECT_TIMEOUT_S = 10.0  # seconds (owner, 2026-10-09)
@@ -205,6 +205,16 @@ def _provider(base_url: str) -> Provider:
     return provider
 
 
+def _named_base_url(base_url: str | None) -> str:
+    """The base URL the operator set; refused when there is none, so no provider is assumed (M-11)."""
+    if not base_url:
+        raise ConfigError(
+            f"{BASE_URL_KEY} is not set in .env or in the process environment; name the server to use — there is no"
+            " default"
+        )
+    return base_url.rstrip("/")
+
+
 def _pinned_model(model: str | None) -> str:
     if not model:
         raise ConfigError(
@@ -241,7 +251,7 @@ class ChatSettings:
         env_file = env_file or ENV_FILE
         values = read_env_file(env_file)
         refuse_keys_in(env_file, values)
-        base_url = (_setting(BASE_URL_KEY, environ, values) or MISTRAL_BASE_URL).rstrip("/")
+        base_url = _named_base_url(_setting(BASE_URL_KEY, environ, values))
         provider = _provider(base_url)
         model = _pinned_model(_setting(MODEL_KEY, environ, values))
         max_tokens = MAX_TOKENS + REASONING_TOKENS.get(model, 0)

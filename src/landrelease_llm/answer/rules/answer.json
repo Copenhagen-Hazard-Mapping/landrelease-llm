@@ -24,12 +24,6 @@
         "reply": 120,
         "warm_up": 600
       }
-    },
-    "mistral-api": {
-      "label": "Mistral Large 4 (API)",
-      "labelled_model": "mistral-large-4-0",
-      "client": "openai_compatible",
-      "sensitivity": ["public"]
     }
   },
   "languages": {

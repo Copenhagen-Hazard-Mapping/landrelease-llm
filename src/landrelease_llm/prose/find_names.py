@@ -1,7 +1,7 @@
 # Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
 # SPDX-License-Identifier: Apache-2.0
 
-"""Write candidate names from the REMOVED report into the names file for review — run by the owner.
+"""Write candidate names from the report into the names file for review — run by the owner.
 
     (cd landrelease-llm && .venv/bin/python -m landrelease_llm.prose.find_names)
 

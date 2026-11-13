@@ -8,8 +8,9 @@
 
 `--model` names an entry of `answer/rules/answer.json`'s `models` block, as the Ask page offers them: the entry's
 own `sensitivity` decides what it is sent, and a local entry is the pinned Ollama model, its digest checked. Without
-it, `LLM_BASE_URL` and `LLM_MODEL` give the model; a loopback server named only by its host is sent public chunks
-only (M-06), since nothing checks what listens there.
+it, the rules' `default_model` answers: the local model in the committed rules, which hold no external entry. An
+external model is asked only when the operator adds its entry to the rules and names it (owner, 2026-11-13, M-11);
+`LLM_BASE_URL` and `LLM_MODEL` alone choose nothing.
 
 The same answer as the interface: retrieval, prompt and model through `answer.answer`; the answer streamed to the
 terminal, then the retrieval used, the flags, the "not in the sources" state, the token counts and the numbered
@@ -29,16 +30,15 @@ from typing import Any
 
 import psycopg
 
-from landrelease_llm.answer.answer import Answered, Prepared, finish, prepare_with, sendable_sensitivity
+from landrelease_llm.answer.answer import Answered, Prepared, finish, prepare_with
 from landrelease_llm.answer.display import excerpt, flags_label, retrieval_label, tokens_label
-from landrelease_llm.answer.llm import ChatError, ChatModel, ChatSettings, OpenAICompatibleChatModel, Provider
+from landrelease_llm.answer.llm import ChatError, ChatModel, OpenAICompatibleChatModel, Provider
 from landrelease_llm.answer.models import OLLAMA, mistral_settings, model_choices
 from landrelease_llm.answer.ollama import OllamaAnswerModel, ollama_settings
 from landrelease_llm.answer.prompt import NO_HEADING, Source, load_answer_rules
 from landrelease_llm.answer.record import (
     CallContext,
     ModelCall,
-    call_context,
     code_revision,
     model_context,
     record_answer,
@@ -126,20 +126,6 @@ def _open_local(settings: OllamaSettings) -> ChatModel:
     return model
 
 
-def _from_environment(
-    environ: Mapping[str, str],
-    defaults: Mapping[str, Any],
-    rules: Mapping[str, Any],
-    doc_types: Sequence[str],
-    revision: str,
-) -> Chosen:
-    """`LLM_BASE_URL` and `LLM_MODEL` as before; an unnamed loopback server is sent public chunks only (M-06)."""
-    settings = ChatSettings.from_environment(environ)
-    allowed = sendable_sensitivity(settings.provider, defaults, rules)
-    context = call_context(settings, defaults, rules, doc_types, revision)
-    return Chosen(lambda: OpenAICompatibleChatModel(settings), settings.provider, allowed, context)
-
-
 def _named(
     key: str,
     environ: Mapping[str, str],
@@ -172,10 +158,9 @@ def choose_model(
     doc_types: Sequence[str],
     revision: str,
 ) -> Chosen:
-    """The model named by `--model`, else the one `LLM_BASE_URL` and `LLM_MODEL` give; ConfigError if not."""
-    if key is None:
-        return _from_environment(environ, defaults, rules, doc_types, revision)
-    return _named(key, environ, defaults, rules, doc_types, revision)
+    """The entry named by `--model`, else the rules' `default_model` (M-11: the committed default is local);
+    ConfigError if it is not one of the rules' entries."""
+    return _named(key or rules["default_model"], environ, defaults, rules, doc_types, revision)
 
 
 def main(

@@ -32,16 +32,21 @@ def _rules(**entries: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def test_the_committed_rules_offer_gemma_by_default_then_mistral_each_with_its_documents() -> None:
+def test_the_committed_rules_offer_only_the_local_model() -> None:
+    """Owner, 2026-11-13 (M-11): no document passage goes to an external API unless the operator adds an entry."""
     choices = models.model_choices(load_answer_rules(), load_defaults())
     assert load_answer_rules()["default_model"] == "gemma-local"
-    assert [(c.key, c.label, c.provider) for c in choices.values()] == [
-        ("gemma-local", "Gemma 4 26B A4B (local)", LOCAL),
-        ("mistral-api", "Mistral Large 4 (API)", MISTRAL),
-    ]
+    expected = [("gemma-local", "Gemma 4 26B A4B (local)", LOCAL)]
+    assert [(c.key, c.label, c.provider) for c in choices.values()] == expected
     assert choices["gemma-local"].sensitivity == ("public", "internal")
-    assert choices["mistral-api"].sensitivity == ("public",)
-    assert choices["mistral-api"].entry["labelled_model"] == "mistral-large-4-0"
+    assert not any(choice.provider.external for choice in choices.values())
+
+
+def test_an_external_entry_the_operator_adds_is_offered_with_public_documents_only() -> None:
+    api = {"label": "Mistral Large 4 (API)", "client": "openai_compatible", "sensitivity": ["public"]}
+    rules = load_answer_rules() | {"models": load_answer_rules()["models"] | {"mistral-api": api}}
+    choices = models.model_choices(rules, load_defaults())
+    assert (choices["mistral-api"].provider, choices["mistral-api"].sensitivity) == (MISTRAL, ("public",))
 
 
 def test_a_sensitivity_outside_retrieval_is_refused() -> None:

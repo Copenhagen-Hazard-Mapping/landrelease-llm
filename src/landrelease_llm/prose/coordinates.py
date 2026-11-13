@@ -4,7 +4,7 @@
 """A deterministic coordinate parser: coordinates as written, as parsed, and whether they are valid.
 
 Reads degrees-minutes-seconds (`°` `'` `"`, `′` `″`, typographic `’` `”`, or a space between degrees and
-minutes as in the REMOVED report), degrees with decimal minutes, and decimal degrees; a value ends in a
+minutes as in the report), degrees with decimal minutes, and decimal degrees; a value ends in a
 hemisphere letter or carries a label (`Lat:` / `Long:`). In running prose a bare number followed by a
 letter is no coordinate: a value needs a degree or minute sign, or a label. A latitude followed closely by
 a longitude is one point, its text spanning both as written.

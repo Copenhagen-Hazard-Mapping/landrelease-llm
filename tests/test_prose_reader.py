@@ -100,10 +100,10 @@ def test_normalise_line_expands_ligatures_turns_no_break_spaces_and_collapses_ru
 
 
 def test_lines_keep_their_page_font_weight_and_size(tmp_path: Path) -> None:
-    document = read_pdf(_write(tmp_path, [[("REMOVED", True, 14), ("Area: open ground", False, 10)]]))
+    document = read_pdf(_write(tmp_path, [[("3. SURVEYED AREAS", True, 14), ("Area: open ground", False, 10)]]))
 
     assert [(line.text(document.text), line.page, line.bold, line.size) for line in document.lines] == [
-        ("REMOVED", 1, True, 14.0),
+        ("3. SURVEYED AREAS", 1, True, 14.0),
         ("Area: open ground", 1, False, 10.0),
     ]
 

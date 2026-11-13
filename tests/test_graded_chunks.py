@@ -34,7 +34,7 @@ ALL_CHUNKS = "SELECT seq, content, context, heading_path, page_from, page_to FRO
 # The comparison itself, without a database: stored fields by seq (content, context, heading path, page from, to).
 STORED = {
     1: ("1. SECTION", None, ["1. SECTION"], 1, 1),
-    2: ("Findings: markers.", "NORTH FIELD", ["REMOVED", "NORTH FIELD"], 4, 5),
+    2: ("Findings: markers.", "NORTH FIELD", ["3. SURVEYED AREAS", "NORTH FIELD"], 4, 5),
 }
 
 
@@ -58,7 +58,7 @@ def test_an_unchanged_graded_chunk_and_a_changed_ungraded_one_are_no_conflict() 
     [
         ({"content": "Findings: other."}, "content"),
         ({"context": "OTHER FIELD"}, "context"),
-        ({"heading_path": ["REMOVED", "OTHER FIELD"]}, "heading path"),
+        ({"heading_path": ["3. SURVEYED AREAS", "OTHER FIELD"]}, "heading path"),
         ({"page_from": 3}, "pages"),
         ({"content": "Findings: other.", "page_to": 6}, "content, pages"),
     ],

@@ -21,6 +21,7 @@ This README is for the person who sets up and runs the pipeline.
 - [Answers in the terminal](#answers-in-the-terminal)
 - [Checking the model connection](#checking-the-model-connection)
 - [The web interface](#the-web-interface)
+- [An external model (optional)](#an-external-model-optional)
 - [Recorded answers](#recorded-answers)
 - [Evaluation](#evaluation)
 - [Record extraction](#record-extraction)
@@ -44,8 +45,9 @@ This README is for the person who sets up and runs the pipeline.
   default model and the extraction. The name and prefix are pinned in `src/landrelease_llm/answer/rules/answer.json`.
   The extraction's own copy is in `src/landrelease_llm/extraction/rules/extraction.json`, and a test keeps the two
   equal.
-- **A Mistral API key**, for the Mistral choice on the Ask page, `ask --answer` and the smoke test. Retrieval and the
-  local model work without one.
+- **No API key.** Every model runs on this machine: the Ask page, `ask --answer` and the extraction use the local
+  model. An external API is used only if you configure one yourself; see
+  [An external model (optional)](#an-external-model-optional).
 
 ## Install
 
@@ -87,8 +89,8 @@ Settings come from two places:
 | `TEST_ADMIN_DATABASE_URL` | The database `landrelease_llm_admin_test`, from which the tests create and drop the test database. | `.env` only |
 | `DEV_DATABASE_URL` | The development database `landrelease_llm_dev`. Ingestion, retrieval, grading, evaluation and `ask --answer` use it. | `.env` only |
 | `UI_DATABASE_URL` | The web interface's own connection to the development database. | `.env` only |
-| `LLM_MODEL` | The Mistral model: a dated model ID, such as `mistral-large-4-0`, for the Mistral choice on the Ask page, `ask --answer` and the smoke test. There is no default. An alias with `latest` is refused. | process environment, else `.env` |
-| `LLM_BASE_URL` | The Mistral API. The default is `https://api.mistral.ai/v1`. The Ask page's Mistral choice accepts only it. `ask --answer` and the smoke test also accept a local server on a loopback address; `ask --answer` sends it public documents only, because nothing checks what listens there. | process environment, else `.env` |
+| `LLM_MODEL` | Only for an external model you configure yourself, and for the smoke test: a dated model ID, such as `mistral-large-4-0`. There is no default. An alias with `latest` is refused. | process environment, else `.env` |
+| `LLM_BASE_URL` | Only for an external model you configure yourself, and for the smoke test: the server's URL. There is no default: without it, no request goes to any API. An external entry accepts only the Mistral API; the smoke test also accepts a local server on a loopback address. | process environment, else `.env` |
 
 For these two, a value in the process environment wins over `.env`.
 
@@ -125,14 +127,14 @@ directories, all outside the repository:
 
 | Variable | What it does |
 |---|---|
-| `MISTRAL_API_KEY` | The Mistral key. A key in `.env` is refused. |
+| `MISTRAL_API_KEY` | The Mistral key, only for an external model you configure yourself. A key in `.env` is refused. |
 | `DATABASE_URL` | The production database. A `DATABASE_URL` in `.env` is refused. |
 | `LANDRELEASE_CODE_REVISION` | The code revision recorded with each answer. `scripts/run_app.sh` and `scripts/run_ui.sh` set it from git. |
 | `HF_HUB_OFFLINE` | `1` unless you set it, so no model is downloaded. See [The documents](#3-the-documents). |
 
 ### Keeping the key out of every file
 
-On a Mac, store the key once in the macOS Keychain:
+Only needed if you configure the Mistral API ([An external model (optional)](#an-external-model-optional)). On a Mac, store the key once in the macOS Keychain:
 
 ```bash
 security add-generic-password -a "$USER" -s landrelease-mistral -T "" -w
@@ -310,7 +312,7 @@ Run the steps in this order. Every command reads `DEV_DATABASE_URL` from `.env`.
 
 ### 2. The names to mask
 
-The REMOVED report is masked: listed names become `[PERSON-1]`, `[PERSON-2]` and so on. Masking needs a reviewed names
+The report is masked: listed names become `[PERSON-1]`, `[PERSON-2]` and so on. Masking needs a reviewed names
 file. Write the candidates once:
 
 ```bash
@@ -337,7 +339,7 @@ The documents today:
 
 | File | Chunking | Masked |
 |---|---|---|
-| `REMOVED_REMOVED.pdf` | `report`: chapters, items, governorate sections, minefield entries, notes | yes |
+| `field_report.pdf` | `report`: chapters, items, governorate sections, minefield entries, notes | yes |
 | `IMAS_04.10_Ed.2_Am.13_Terms_Definitions_and_Abbreviations.pdf` | `glossary`: one unit per term, then Annex A and the amendment record | no |
 | `IMAS_07.11_Ed.2.pdf` | `numbered`: one unit per numbered clause | no |
 
@@ -428,7 +430,7 @@ Nothing is stored.
 ## Answers in the terminal
 
 ```bash
-with_mistral .venv/bin/python -m landrelease_llm.retrieval.ask "Who is a victim in mine action?" --lang en --answer \
+.venv/bin/python -m landrelease_llm.retrieval.ask "Who is a victim in mine action?" --lang en --answer \
   --code-revision "$(git rev-parse --short HEAD)"
 ```
 
@@ -447,12 +449,10 @@ from `--code-revision`, else from `LANDRELEASE_CODE_REVISION`. Without either, n
 
 The command uses `DEV_DATABASE_URL`.
 
-The model is `LLM_MODEL` at `LLM_BASE_URL`, Mistral by default. A local server on a loopback address is accepted too,
-but it is sent public documents only: it is known only by its address, and nothing checks what listens there.
-
-`--model <key>` asks a model of the Ask page instead: `gemma-local` or `mistral-api`, the keys of the `models` block in
-`src/landrelease_llm/answer/rules/answer.json`. That model's own list decides which documents it is sent, as on the
-Ask page. The local model is checked by its digest before the question is asked.
+The model is the default entry of `src/landrelease_llm/answer/rules/answer.json`: the local model, checked by its
+digest before the question is asked. `LLM_BASE_URL` and `LLM_MODEL` do not choose it. `--model <key>` names another
+entry of that file's `models` block; the committed file holds only `gemma-local`. Each entry's own list decides which
+documents it is sent, as on the Ask page.
 
 ## Checking the model connection
 
@@ -473,8 +473,8 @@ tokens: prompt <n>, completion <n>
 - A request the provider refuses prints `failed: mistral: HTTP <status>`, followed by the provider's own message.
 - Nothing is recorded, and no database is opened.
 
-It tests `LLM_MODEL` at `LLM_BASE_URL`, Mistral by default, not the Ask page's local model. A local server on a
-loopback address is accepted too.
+It tests `LLM_MODEL` at `LLM_BASE_URL`, an API you configured yourself, not the local model. Both must be set; without
+`LLM_BASE_URL` it stops before any request. A local server on a loopback address is accepted too.
 
 To try another model for one command, write it out in full:
 
@@ -484,14 +484,11 @@ with_mistral env LLM_MODEL=<model ID> .venv/bin/python -m landrelease_llm.answer
 
 ## The web interface
 
-The Ask page answers with one of two models, chosen in the sidebar:
+The Ask page answers with **Gemma 4 26B A4B (local)**, served by Ollama on this machine. It may be sent public and
+internal documents. The committed rules offer no other model; an operator can add an external one
+([An external model (optional)](#an-external-model-optional)).
 
-- **Gemma 4 26B A4B (local)**, the default: served by Ollama on this machine. It may be sent public and internal
-  documents.
-- **Mistral Large 4 (API)**: the Mistral API. It may be sent public documents only; internal documents never go to
-  the API.
-
-### Starting with both models
+### Starting the app
 
 1. Start Ollama, and check that it serves the pinned model:
 
@@ -505,21 +502,13 @@ The Ask page answers with one of two models, chosen in the sidebar:
    On macOS, Ollama runs as the Ollama app, possibly without a visible menu-bar icon. Quit it with
    `osascript -e 'quit app "Ollama"'`, and start it with `open -a Ollama`.
 
-2. Start the app with the key:
+2. Start the app:
 
    ```bash
-   with_mistral scripts/run_app.sh
+   scripts/run_app.sh
    ```
 
    It has two pages, Ask and Extraction. `scripts/run_ui.sh` starts the Ask page alone.
-
-### Starting without the key
-
-```bash
-scripts/run_app.sh
-```
-
-Only the local model is available. Choosing Mistral shows why it is not available, and Gemma keeps answering.
 
 ### What the scripts do
 
@@ -536,7 +525,8 @@ Streamlit listens on `127.0.0.1:8501` only. Open `http://127.0.0.1:8501`.
 
 - **The sidebar** holds the model, the question's language and the document types. It lists the documents the
   chosen model may be sent, and names the model, the prompt version and the code revision.
-- **Switching the model** takes effect with the next question. Each answer names the model that gave it.
+- **Switching the model**, when the rules offer more than one, takes effect with the next question. Each answer names
+  the model that gave it.
 - **Each answer** streams in. Below it come the retrieval used, the flags, the token counts and the numbered sources
   with their text.
 - **An Arabic answer** reads right to left.
@@ -550,11 +540,38 @@ Streamlit listens on `127.0.0.1:8501` only. Open `http://127.0.0.1:8501`.
   - A reply that carries thinking text, or whose prompt filled the context window, is refused and recorded as a
     failed call.
 
-The page does not start without the code revision or `UI_DATABASE_URL`, or with `MISTRAL_API_KEY` in `.env`. Each
-model has its own refusal, so the other model still answers:
+The page does not start without the code revision or `UI_DATABASE_URL`, or with `MISTRAL_API_KEY` in `.env`. Gemma
+is refused when Ollama is not reachable, or when the model is missing or has another digest.
 
-- **Mistral** is refused without the key, without `LLM_MODEL`, or when `LLM_BASE_URL` is not the Mistral API.
-- **Gemma** is refused when Ollama is not reachable, or when the model is missing or has another digest.
+## An external model (optional)
+
+The committed rules offer only the local model, and no command sends a document passage to an external API unless
+you configure one. That is the default because a document's terms may not allow it: check each document's terms
+before you mark it `public` in your `documents.json`. An external model is only ever sent `public` documents.
+
+To add the Mistral API:
+
+1. Add its entry to the `models` block of `src/landrelease_llm/answer/rules/answer.json`:
+
+   ```json
+   "mistral-api": {
+     "label": "Mistral Large 4 (API)",
+     "labelled_model": "mistral-large-4-0",
+     "client": "openai_compatible",
+     "sensitivity": ["public"]
+   }
+   ```
+
+   Loading the rules refuses an external entry whose `sensitivity` goes beyond `external_sensitivity` (`public`).
+
+2. Set `LLM_BASE_URL=https://api.mistral.ai/v1` and `LLM_MODEL=mistral-large-4-0` in `.env`.
+
+3. Store the key in the Keychain ([Keeping the key out of every file](#keeping-the-key-out-of-every-file)), check the
+   connection ([Checking the model connection](#checking-the-model-connection)), and start what needs it with the key:
+   `with_mistral scripts/run_app.sh`, or `with_mistral … ask … --answer --model mistral-api`.
+
+The Ask page then offers both models, Gemma still the default. Mistral is refused without the key, without
+`LLM_MODEL`, or when `LLM_BASE_URL` is not the Mistral API; Gemma still answers.
 
 To switch the Mistral model, change `LLM_MODEL` in `.env`, for example to the fallback `mistral-large-2512`, then
 stop the script (Ctrl-C) and start it again. The Mistral choice then names that model, for example
@@ -676,14 +693,14 @@ Lint and format checks:
 The operating assumptions and the known security limitations are in [`SECURITY.md`](SECURITY.md), with how to report a
 vulnerability.
 
-- **Temperature 0 is not fully deterministic at Mistral.** The same question can give different text on a second run.
+- **With the Mistral API configured (not the default): temperature 0 is not fully deterministic.** The same question can give different text on a second run.
   The recorded answer text is the record.
-- **`mistral-large-4-0` can mix languages in Arabic answers.**
+- **`mistral-large-4-0`, if configured, can mix languages in Arabic answers.**
 - **The model sees only the retrieved chunks.** It gets the top 10 of the retrieval (`sources_k` in
   `src/landrelease_llm/answer/rules/answer.json`). When the passage that answers the question is not among them, the
   answer is the fixed "not in the sources" sentence, or it covers only part of the question.
 - **Answer times.** On the owner's probe of 36 English questions, with public documents
-  only, the median time was 4.5 s for Gemma and 1.2 s for Mistral. The two numbers measure different things:
+  only and Mistral configured for the comparison, the median time was 4.5 s for Gemma and 1.2 s for Mistral. The two numbers measure different things:
   - **Gemma's** is Ollama's own time for a request that was not streamed, on a MacBook Pro (MacBookPro18,2, Apple M1
     Max, 10 cores, 64 GB).
   - **Mistral's** is the recorded latency of a streamed answer over the API, network included.
@@ -708,6 +725,8 @@ These messages come from the code. `<…>` stands for the value in your setup.
   Delete the line from `.env`. Keep the key in the Keychain.
 - **`<path>/.env holds DATABASE_URL; remove it — it is set only in the owner's shell`**
   Delete the line from `.env`. Export it only for the production steps.
+- **`LLM_BASE_URL is not set in .env or in the process environment; name the server to use — there is no default`**
+  Only the smoke test and an external model need it. Set it to the API you configured, or use the local model.
 - **`LLM_MODEL is not set in .env or in the process environment; set a dated model ID — there is no default`**
   Add `LLM_MODEL=<model ID>` to `.env`.
 - **`LLM_MODEL '<model>' is an alias; set a dated model ID`**
@@ -780,7 +799,7 @@ src/landrelease_llm/
   prose/              reading, chunking, masking, storing, embedding, tagging
   private_rules.py    the private rules folder (PRIVATE_RULES_DIR), outside the repository
   retrieval/          search, fusion, ask, grading, evaluation; rules/retrieval.json
-  answer/             prompt, chat models (Mistral; the local model through Ollama), the model choice, recording,
+  answer/             prompt, chat models (the local model through Ollama; an OpenAI-compatible client), the model choice, recording,
                       smoke test, terminal answers; rules/answer.json
   extraction/         the record extraction: check, run, evaluate, figures, load, ingest; rules/extraction.json
   handover/           the AOAV point layers for LandRelease, written as GeoJSON files
@@ -815,15 +834,16 @@ Keep internal data outside the repository, in a folder next to it, for example `
 workbooks, the private rules folder, the names file, the question set and every output. The code refuses the
 private rules folder, the names file, the outputs, the reports and the question set inside the repository.
 
-- Each model has its own allowlist of sensitivities, in `rules/answer.json`: Gemma, the local model, public and
-  internal; Mistral, the API, public only. Only chunks with sensitivity `public` go to an external provider. The
+- The committed rules (`rules/answer.json`) offer only Gemma, the local model, with public and internal documents.
+  No command reaches an external API unless the operator adds an external entry and sets `LLM_BASE_URL`; such an
+  entry may be sent public documents only. Only chunks with sensitivity `public` can go to an external provider. The
   code enforces this:
   - `model_choices` (`src/landrelease_llm/answer/models.py`) refuses, when the rules are loaded, an external model
     whose list goes beyond `external_sensitivity`;
   - `prepare_with` (`src/landrelease_llm/answer/answer.py`) restricts the Ask page's retrieval to the chosen model's
     list;
-  - `sendable_sensitivity` (same file) is the allowlist of `ask --answer` without `--model`: public only for
-    Mistral and for a loopback server named only by its address;
+  - `sendable_sensitivity` (same file) is the allowlist by provider: public only for an external provider and for a
+    loopback server named only by its address;
   - `check_sendable` (same file) refuses any other chunk before anything is sent, and for an external provider any
     chunk outside `external_sensitivity`.
 - The extraction sends nothing to an external service: its client refuses a base URL that is not loopback. Its

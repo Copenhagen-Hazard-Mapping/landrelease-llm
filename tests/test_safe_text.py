@@ -207,13 +207,18 @@ def test_the_smoke_command_prints_the_providers_message_escaped(
 ) -> None:
     monkeypatch.setenv("LLM_MODEL", "mistral-large-4-0")
     monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-smoke")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.mistral.ai/v1")  # no default since M-11
     monkeypatch.setattr(smoke, "OpenAICompatibleChatModel", _Refusing)
     assert smoke.main([]) == 1
     assert capsys.readouterr().err == f"failed: mistral: HTTP 400\nprovider's message: {ESCAPED}\n"
 
 
 def test_the_chat_reply_debug_line_escapes_the_model_name(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    environ = {"LLM_MODEL": "mistral-large-4-0", "MISTRAL_API_KEY": "sk-FAKE-debug"}
+    environ = {
+        "LLM_BASE_URL": "https://api.mistral.ai/v1",
+        "LLM_MODEL": "mistral-large-4-0",
+        "MISTRAL_API_KEY": "sk-FAKE-debug",
+    }
     settings = ChatSettings.from_environment(environ, tmp_path / ".env")
     payload = {
         "model": CONTROLS,
