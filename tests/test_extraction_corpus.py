@@ -6,12 +6,14 @@
 import csv
 import io
 import logging
+import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
 from extraction_fixture import extraction_rules, record, write_corpus
 
-from landrelease_llm.extraction.corpus import Record, draw_sample, mine_stratum, read_corpus
+from landrelease_llm.extraction.corpus import Record, draw_sample, has_control, mine_stratum, read_corpus
 from landrelease_llm.extraction.outputs import COLUMNS, csv_row, write_extraction_csv
 from landrelease_llm.extraction.problems import RunRefused
 
@@ -99,6 +101,53 @@ def test_an_accepted_corpus_still_gives_a_byte_identical_extraction_csv(tmp_path
     assert path.read_bytes() == plain.getvalue().encode("utf-8")
     with path.open(encoding="utf-8", newline="") as handle:
         assert [row["event_id"] for row in csv.DictReader(handle)] == ids
+
+
+CONTROL_IDS = ["12\x1b]52;c;eA==\x07", "12\x1b[2J", "e\x00-1", "e-1\x7f", "e\x9b2J", "e\x851", "e\n1", "e\t1"]
+
+
+@pytest.mark.parametrize("hostile", CONTROL_IDS)
+def test_an_id_with_a_control_character_refuses_the_file_with_a_count_and_no_text(tmp_path: Path, hostile: str) -> None:
+    """M-29 (Phase 10e): C0, DEL and C1 - ESC, BEL, CSI, a line break inside the ID - never reach a log or an output."""
+    features = [record("e-2"), record(hostile, "Secret made-up text.")]
+    with pytest.raises(RunRefused, match="id_control: event_id: 1 record") as caught:
+        read_corpus(write_corpus(tmp_path / "c.geojson", features), extraction_rules())
+    assert hostile not in str(caught.value) and "Secret" not in str(caught.value)
+    assert not any(char in str(caught.value) for char in "\x1b\x07\x00\x7f\x9b\x85")
+
+
+def test_control_unsafe_and_missing_ids_are_counted_together(tmp_path: Path) -> None:
+    features = [record("e\x1b1"), record("e\x072"), record("=1"), record(None), record("e-1")]
+    with pytest.raises(RunRefused) as caught:
+        read_corpus(write_corpus(tmp_path / "c.geojson", features), extraction_rules())
+    for line in ("id_missing: event_id: 1 record", "id_unsafe: event_id: 1 record", "id_control: event_id: 2 record"):
+        assert line in str(caught.value)
+
+
+def test_the_control_check_refuses_exactly_the_unicode_control_characters() -> None:
+    """M-29: over every code point, an ID is refused for a character only when Unicode files it as control (Cc):
+    U+0000-001F, U+007F-009F. Every script, a no-break space, a zero-width joiner and a bidi mark are accepted here
+    (the log escapes the unprintable ones)."""
+    refused = [c for c in map(chr, range(sys.maxunicode + 1)) if has_control(f"a{c}b")]
+    assert refused == [c for c in map(chr, range(sys.maxunicode + 1)) if unicodedata.category(c) == "Cc"]
+    assert [ord(c) for c in refused] == [*range(0x20), *range(0x7F, 0xA0)]
+
+
+# no-break space, zero-width joiner, bidi override, an Arabic and a Devanagari letter, soft hyphen; synthetic
+NON_CONTROL_IDS = [
+    f"e{chr(0x00A0)}1",
+    f"e{chr(0x200D)}1",
+    f"e{chr(0x202E)}1",
+    f"{chr(0x0628)}-1",
+    f"{chr(0x0928)}-2",
+    f"e{chr(0x00AD)}3",
+]
+
+
+def test_ids_without_a_control_character_are_accepted_whatever_their_script(tmp_path: Path) -> None:
+    features = [record(i) for i in NON_CONTROL_IDS]
+    records = read_corpus(write_corpus(tmp_path / "c.geojson", features), extraction_rules())
+    assert [r.event_id for r in records] == NON_CONTROL_IDS
 
 
 def test_a_repeated_id_refuses_the_file(tmp_path: Path) -> None:

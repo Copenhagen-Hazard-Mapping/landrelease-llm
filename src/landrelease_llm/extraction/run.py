@@ -60,6 +60,7 @@ from landrelease_llm.extraction.outputs import (
 from landrelease_llm.extraction.problems import Problem, refuse_if_any
 from landrelease_llm.extraction.schema import schema_sha256
 from landrelease_llm.extraction.setup import Setup, rules_sha256
+from landrelease_llm.safe_text import terminal_safe
 
 logger = logging.getLogger("landrelease_llm.extraction.run")
 
@@ -212,7 +213,8 @@ def extract_records(setup: Setup, model: OllamaChatModel, run_dir: Path, records
         evidence, reply = extract_one(setup, model, record, identifier, call)
         append_line(run_dir / EVIDENCE, stamped(evidence, setup.source, setup.workbooks))
         append_line(run_dir / REPLIES, stamped(reply, setup.source, setup.workbooks))
-        logger.info("record %d of %d: %s %s", call, len(records), record.event_id, evidence["status"])
+        shown = terminal_safe(record.event_id)  # the corpus's text (M-29)
+        logger.info("record %d of %d: %s %s", call, len(records), shown, evidence["status"])
 
 
 def finish(setup: Setup, run_dir: Path) -> None:

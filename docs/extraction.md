@@ -199,7 +199,7 @@ carry:
   `intendedTarget`, `civiliansKilled`, `civiliansInjured`, `armedKilled`, `armedInjured`, `totalCasualties`, `admin1`,
   `launchMethod` and `suicideAttack`.
 
-The names come from the private rules (`corpus` in `extraction.json`, in `PRIVATE_RULES_DIR`). A missing or repeated ID refuses the whole file before anything runs, and so does an ID that a spreadsheet would read as a formula: one starting with `=`, `+`, `@`, a tab or a carriage return, or with `-` unless the rest is digits. The ID is the first column of `extraction.csv`, which code reads back and so is written unescaped.
+The names come from the private rules (`corpus` in `extraction.json`, in `PRIVATE_RULES_DIR`). A missing or repeated ID refuses the whole file before anything runs, and so does an ID that a spreadsheet would read as a formula: one starting with `=`, `+`, `@`, a tab or a carriage return, or with `-` unless the rest is digits. The ID is the first column of `extraction.csv`, which code reads back and so is written unescaped. An ID holding a control character (U+0000 to U+001F, U+007F to U+009F: ESC, BEL, a line break) is refused as well, so it never reaches the terminal through the run's log; the log also writes every record ID with its unprintable characters escaped.
 
 **Another source needs its own reader.** The IKMAA reports are one example. If the reports are scans, they need OCR
 first.

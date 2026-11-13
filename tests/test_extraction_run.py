@@ -8,6 +8,8 @@ or coordinate in any, the attribution and the workbook hashes in each, the per-c
 import csv
 import hashlib
 import json
+import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -505,3 +507,21 @@ def test_a_new_runs_manifest_carries_the_rules_source_key_beside_the_attribution
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     assert setup.rules["corpus"]["source_key"] == "aoav"
     assert (manifest["source_key"], manifest["source"]) == ("aoav", setup.source)
+
+
+# M-29 (Phase 10e): a record ID reaches the terminal escaped
+
+
+def test_a_record_id_is_logged_with_its_control_characters_escaped(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The corpus check refuses such an ID (M-29); the log escapes it as well, for a record that comes another way."""
+    setup = _setup(_inputs(tmp_path))
+    marked = tuple(replace(r, event_id=f"{r.event_id}\x1b]52;c;eA==\x07\x9b2J") for r in setup.records)
+    hostile = replace(setup, records=marked)
+    with caplog.at_level(logging.INFO, "landrelease_llm.extraction.run"):
+        start_run(hostile, all_selection(hostile), "rev1", FakeOllama().factory())
+    lines = [m for m in caplog.messages if m.startswith("record ")]
+    assert len(lines) == len(setup.records)
+    assert all("\\x1b]52;c;eA==\\x07\\x9b2J" in line for line in lines)
+    assert not any(char in "".join(caplog.messages) for char in "\x1b\x07\x9b")

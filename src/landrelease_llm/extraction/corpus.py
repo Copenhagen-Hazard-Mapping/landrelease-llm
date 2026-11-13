@@ -6,7 +6,8 @@
 The corpus is a GeoJSON file of points; the rules file names its ID field, its text field and its reference fields.
 A record keeps the text the model reads (`description`) apart from the reference answers (`reference`) and the point.
 A missing or repeated ID refuses the whole file before anything runs, and so does an ID a spreadsheet would read as a
-formula (M-28: it is the first column of `extraction.csv`, written unescaped because code reads it back); the refusal
+formula (M-28: it is the first column of `extraction.csv`, written unescaped because code reads it back), and so does
+an ID holding a control character (M-29: ESC, BEL or a C1 code would reach the terminal through the log); the refusal
 gives counts, never a record.
 
 The sample: every record of the mine stratum (any of the rules file's conditions on a reference field), and a random
@@ -19,6 +20,7 @@ import json
 import logging
 import random
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -33,6 +35,8 @@ logger = logging.getLogger("landrelease_llm.extraction.corpus")
 # M-28 (Phase 10d): a leading =, +, @, tab or carriage return, or - unless the rest is digits, starts a formula.
 FORMULA_START = ("=", "+", "@", "\t", "\r")
 NEGATIVE_WHOLE = re.compile(r"-[0-9]+")
+#: M-29 (Phase 10e): the Unicode category of a control character, U+0000-001F and U+007F-009F.
+CONTROL = "Cc"
 
 
 @dataclass(frozen=True)
@@ -77,21 +81,30 @@ def formula_like(identifier: str) -> bool:
     return identifier.startswith("-") and NEGATIVE_WHOLE.fullmatch(identifier) is None
 
 
+def has_control(identifier: str) -> bool:
+    """An ID holding a control character; every other character, of any script, is left to the log's escaping."""
+    return any(unicodedata.category(char) == CONTROL for char in identifier)
+
+
 def id_problems(ids: Sequence[str | None], field: str) -> list[Problem]:
-    """A missing, formula-like or repeated record ID, as counts."""
+    """A missing, formula-like, control-holding or repeated record ID, as counts."""
     missing = sum(1 for i in ids if i is None)
     unsafe = sum(1 for i in ids if i is not None and formula_like(i))
+    control = sum(1 for i in ids if i is not None and has_control(i))
     repeated = sum(1 for count in Counter(i for i in ids if i is not None).values() if count > 1)
     problems = [Problem("id_missing", field, f"{missing} record(s) without one")] if missing else []
     if unsafe:
         problems.append(Problem("id_unsafe", field, f"{unsafe} record(s) whose ID a spreadsheet reads as a formula"))
+    if control:
+        problems.append(Problem("id_control", field, f"{control} record(s) whose ID holds a control character"))
     if repeated:
         problems.append(Problem("id_repeated", field, f"{repeated} value(s) used more than once"))
     return problems
 
 
 def read_corpus(path: Path, rules: Mapping[str, Any]) -> list[Record]:
-    """Every record of the corpus file; refused when an ID is missing, formula-like or repeated."""
+    """Every record of the corpus file; refused when an ID is missing, formula-like, holds a control character or is
+    repeated."""
     corpus = rules["corpus"]
     limits.refuse_large(path, limits.GEOJSON_MAX_BYTES)
     features = json.loads(path.read_text(encoding="utf-8"))["features"]
