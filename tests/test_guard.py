@@ -29,7 +29,7 @@ def test_database_not_ending_in_test_is_refused_naming_it() -> None:
         ("postgresql://u@db.example.org:5433/x_test", "'db.example.org'"),
         ("postgresql://u@localhost:5433/x_test?host=db.example.org", "'db.example.org'"),
         ("postgresql://u@localhost:5433,db.example.org:5433/x_test", "'localhost,db.example.org'"),
-        ("postgresql://u@localhost:5433/x_test?hostaddr=REMOVED", "'hostaddr'"),
+        ("postgresql://u@localhost:5433/x_test?hostaddr=198.51.100.1", "'hostaddr'"),
         ("postgresql://u@localhost:5433/x_test?service=prod", "'service'"),
     ],
 )
@@ -273,7 +273,7 @@ def test_a_connection_to_a_loopback_address_passes_the_address_check(hostaddr: s
     database.guard_hostaddr(hostaddr)
 
 
-@pytest.mark.parametrize("hostaddr", ["REMOVED", "192.0.2.1", "2001:db8::1", "", "localhost"])
+@pytest.mark.parametrize("hostaddr", ["198.51.100.1", "192.0.2.1", "2001:db8::1", "", "localhost"])
 def test_a_connection_to_any_other_address_is_refused_naming_it(hostaddr: str) -> None:
     with pytest.raises(GuardError) as excinfo:
         database.guard_hostaddr(hostaddr)

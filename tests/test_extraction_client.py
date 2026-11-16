@@ -142,7 +142,7 @@ def test_settings_refuse_a_think_value_that_is_not_true_or_false() -> None:
 # The loopback-only guard
 
 
-NOT_LOOPBACK = ["https://api.mistral.ai/v1", "http://REMOVED:11434", "http://ollama.example:11434"]
+NOT_LOOPBACK = ["https://api.mistral.ai/v1", "http://203.0.113.20:11434", "http://ollama.example:11434"]
 
 
 @pytest.mark.parametrize("url", NOT_LOOPBACK)
