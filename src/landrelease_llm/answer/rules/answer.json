@@ -1,6 +1,5 @@
 {
   "sources_k": 10,
-  "external_sensitivity": ["public"],
   "default_model": "gemma-local",
   "models": {
     "gemma-local": {

@@ -100,7 +100,7 @@ ARABIC_ALLOWLIST: dict[str, frozenset[str]] = {
     "tests/test_answer_answer.py": frozenset(
         {
             "108aae055f36afc6e49d7c42a997dc4c6bc65e39c4c74b7b8815e8eb7fdec1bf",
-            "4e9e26be2689f25f6093e48fecc758eac8131ef0ed1cd8fe876c18748796232e",
+            "31f9fdcac03fa5745c387876c1348827471386a7c726b06b2a40ab7c4b8bac78",
             "dab50935cb0bb05a44be1637b9d0bea21014651196071ceb12dc40d7f0593c44",
         }
     ),

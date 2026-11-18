@@ -109,7 +109,6 @@ def test_the_data_policys_functions_exist_under_their_names() -> None:
     for module, name in (
         (models, "model_choices"),
         (answer, "prepare_with"),
-        (answer, "sendable_sensitivity"),
         (answer, "check_sendable"),
     ):
         assert f"`{name}`" in section
@@ -191,7 +190,7 @@ def test_every_table_the_code_writes_is_named_in_the_personal_data_section_or_ho
 
 def test_the_personal_data_section_names_the_masking_and_its_limits_and_makes_no_legal_claim() -> None:
     section = _flat(_section(_readme(), "Personal data"))
-    for phrase in ("`MASK_NAMES_FILE`", "can miss names", "`[PERSON-1]`", "only documents marked `public`"):
+    for phrase in ("`MASK_NAMES_FILE`", "can miss names", "`[PERSON-1]`", "no question goes to an external API"):
         assert phrase in section, phrase
     for claim in ("GDPR", "compliant", "compliance", "lawful", "legal advice"):
         assert claim.lower() not in section.lower(), claim

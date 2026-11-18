@@ -7,8 +7,8 @@
 An answer is stored with its question, language, filters, retrieval parameters, provider, the base URL's host, the
 model as requested and as returned, the prompt version, the text, its citations, flags and state, the token counts
 (NULL when the provider reported none), the latency and the code revision. A failed call is stored with its error
-class only — never its message, which could carry what the provider sent back. Both store the numbered sources sent,
-with a snapshot of title, heading path, pages and sensitivity. The key is never stored: the context holds the host.
+class only — never its message, which could carry what the server sent back. Both store the numbered sources sent,
+with a snapshot of title, heading path, pages and sensitivity.
 
 Writes only; one transaction per record, committed. Opens no connection and calls no model.
 """
@@ -22,8 +22,8 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from landrelease_llm.answer.answer import Answered, Prepared, sendable_sensitivity
-from landrelease_llm.answer.llm import ChatError, ChatSettings
+from landrelease_llm.answer.answer import Answered, Prepared
+from landrelease_llm.answer.llm import ChatError
 from landrelease_llm.answer.prompt import PROMPT_VERSION, Source
 from landrelease_llm.database import ConfigError
 
@@ -54,19 +54,6 @@ class CallContext:
     code_revision: str
 
 
-def call_context(
-    settings: ChatSettings,
-    defaults: Mapping[str, Any],
-    rules: Mapping[str, Any],
-    doc_types: Sequence[str],
-    code_revision: str,
-) -> CallContext:
-    """The context of the answers asked with these settings, retrieval defaults, answer rules and filters."""
-    allowed = sendable_sensitivity(settings.provider, defaults, rules)
-    model = ModelCall(settings.provider.name, settings.base_url, settings.model, allowed)
-    return model_context(model, defaults, rules, doc_types, code_revision)
-
-
 @dataclass(frozen=True)
 class ModelCall:
     """The model an answer is asked of: provider name, base URL, model as requested, the sensitivities it is sent."""
@@ -84,7 +71,7 @@ def model_context(
     doc_types: Sequence[str],
     code_revision: str,
 ) -> CallContext:
-    """As `call_context`, for the model chosen on the Ask page (package F, owner, 2026-10-16)."""
+    """The context of the answers the chosen model gives, with these retrieval defaults, answer rules and filters."""
     retrieval = {key: defaults[key] for key in RETRIEVAL_KEYS}
     retrieval["sources_k"] = rules["sources_k"]
     retrieval["sensitivity"] = list(model.sensitivity)

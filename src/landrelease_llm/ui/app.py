@@ -7,20 +7,19 @@
 
 The script sets the code revision from git and `HF_HUB_OFFLINE`, and starts Streamlit with the repository's
 `.streamlit/config.toml` (127.0.0.1, headless, usage statistics off). The page refuses to start without the code
-revision (`LANDRELEASE_CODE_REVISION`), the model settings or `UI_DATABASE_URL` (Q7).
+revision (`LANDRELEASE_CODE_REVISION`), valid model entries or `UI_DATABASE_URL` (Q7).
 
 One question at a time, no history sent (Q6); the questions and answers stay on the page as a sequence. The model,
 the language (from `answer/rules/answer.json`) and the document types (those the model may be sent) are chosen in the
 sidebar.
 
-Two models (package F, owner, 2026-10-16), from the rules' `models` block (`answer.models`): Gemma served locally by
-Ollama, the default, and Mistral over its API. Each has its own documents and its own refusal: without the key the
-Mistral choice is refused and Gemma still answers; with Ollama unreachable or the digest wrong, the Gemma choice is
-refused and Mistral still answers. A refused model gets no question, and nothing goes to the other model in its place.
-The code revision, `UI_DATABASE_URL` and a key in `.env` still stop the page. While Gemma is chosen, every run checks
-its digest (`identify`, R11) and, when the model is cold — first, or the last request older than `keep_alive` (R10) —
-warms it up under "Loading the local model …"; the warm-up blocks the page until it returns (R12). Each turn names
-the model that answered.
+The models come from the rules' `models` block (`answer.models`, package F, owner, 2026-10-16): local models served
+by Ollama on loopback only (CHM item 11a, 2026-11-16); the committed rules hold one, Gemma. Each has its own
+documents and its own refusal: with Ollama unreachable or the digest wrong, the choice is refused, gets no question,
+and nothing goes to another model in its place. The code revision and `UI_DATABASE_URL` stop the page. Every run
+checks the chosen model's digest (`identify`, R11) and, when the model is cold — first, or the last request older
+than `keep_alive` (R10) — warms it up under "Loading the local model …"; the warm-up blocks the page until it returns
+(R12). Each turn names the model that answered.
 The answer is streamed; below it the retrieval used, the flags, the "not in the sources" state, the token counts and
 the numbered sources with their text, note markers as `(note n)` (`answer.display`). Question, answer and source
 text are shown as plain text, never Markdown (D2, M-02: no image, no link, no markup from a model or a document),
@@ -55,15 +54,8 @@ from landrelease_llm.answer.answer import (
     sendable_documents,
 )
 from landrelease_llm.answer.display import AI_NOTICE, flags_label, retrieval_label, shown_text, tokens_label
-from landrelease_llm.answer.llm import (
-    MODEL_KEY,
-    ChatError,
-    ChatModel,
-    ChatSettings,
-    OpenAICompatibleChatModel,
-    refuse_keys_in,
-)
-from landrelease_llm.answer.models import OLLAMA, ModelChoice, mistral_label, mistral_settings, model_choices
+from landrelease_llm.answer.llm import ChatError, ChatModel
+from landrelease_llm.answer.models import LOCAL_PROVIDER, ModelChoice, model_choices
 from landrelease_llm.answer.ollama import LocalReplyRefused, OllamaAnswerModel, ollama_settings
 from landrelease_llm.answer.prompt import NO_HEADING, PROMPT_VERSION, Source, language_rules, load_answer_rules
 from landrelease_llm.answer.record import (
@@ -74,7 +66,7 @@ from landrelease_llm.answer.record import (
     record_answer,
     record_failure,
 )
-from landrelease_llm.database import ENV_FILE, ConfigError, GuardError, read_env_file, require_ui_url
+from landrelease_llm.database import ConfigError, GuardError, read_env_file, require_ui_url
 from landrelease_llm.extraction.client import OllamaSettings
 from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.grade import pages_label
@@ -94,15 +86,13 @@ MARKDOWN_PUNCTUATION = re.compile(r"[!-/:-@\[-`{-~]")
 
 @dataclass(frozen=True)
 class Setup:
-    """What the page needs before the first question; checked before the embedding model loads. `mistral_model`:
-    `LLM_MODEL` as set, for the Mistral label (R2)."""
+    """What the page needs before the first question; checked before the embedding model loads."""
 
     revision: str
     url: str
     defaults: Mapping[str, Any]
     rules: Mapping[str, Any]
     choices: Mapping[str, ModelChoice]
-    mistral_model: str | None
 
 
 @dataclass(frozen=True)
@@ -128,15 +118,12 @@ class Turn:
 
 
 def configuration(environ: Mapping[str, str]) -> Setup:
-    """The code revision, the interface's database URL and the models offered; ConfigError or GuardError if not. A
-    key in `.env` stops the page (R4); each model's own settings are its own refusal (`_ready`)."""
+    """The code revision, the interface's database URL and the models offered; ConfigError or GuardError if not.
+    Whether the chosen model is reachable is its own refusal (`_ready`)."""
     revision = code_revision(None, environ)
-    values = read_env_file()
-    refuse_keys_in(ENV_FILE, values)
-    url = require_ui_url(values)
+    url = require_ui_url(read_env_file())
     defaults, rules = load_defaults(), load_answer_rules()
-    mistral_model = environ.get(MODEL_KEY) or values.get(MODEL_KEY)
-    return Setup(revision, url, defaults, rules, model_choices(rules, defaults), mistral_model)
+    return Setup(revision, url, defaults, rules, model_choices(rules, defaults))
 
 
 def shown(text: str, direction: str = AUTO) -> str:
@@ -189,29 +176,9 @@ def _encoder() -> Callable[[str], list[float]]:
 
 
 @st.cache_resource
-def _chat_model(key: str, model: str, _settings: ChatSettings) -> ChatModel:
-    """One client per model choice and model ID (R5): the settings themselves are not part of the cache key."""
-    return OpenAICompatibleChatModel(_settings)
-
-
-@st.cache_resource
 def _local_model(key: str, _settings: OllamaSettings) -> OllamaAnswerModel:
     """One local client per model choice (R5), so its last request is known across runs (R10)."""
     return OllamaAnswerModel(_settings)
-
-
-def label(setup: Setup, choice: ModelChoice) -> str:
-    """The choice's label; the Mistral one names the model in use unless it is the labelled one (R2)."""
-    return choice.label if choice.client == OLLAMA else mistral_label(choice, setup.mistral_model)
-
-
-def _mistral(choice: ModelChoice, name: str, environ: Mapping[str, str]) -> Ready:
-    try:
-        settings = mistral_settings(environ)
-    except ConfigError as error:
-        return Ready(choice, name, None, None, str(error))
-    call = ModelCall(settings.provider.name, settings.base_url, settings.model, choice.sensitivity)
-    return Ready(choice, name, _chat_model(choice.key, settings.model, settings), call, None)
 
 
 def _warm_up_when_cold(model: OllamaAnswerModel) -> None:
@@ -230,15 +197,13 @@ def _local(choice: ModelChoice, name: str) -> Ready:
         _warm_up_when_cold(model)
     except (ConfigError, ChatError) as error:
         return Ready(choice, name, None, None, str(error))
-    call = ModelCall(choice.provider.name, settings.base_url, settings.model, choice.sensitivity)
+    call = ModelCall(LOCAL_PROVIDER, settings.base_url, settings.model, choice.sensitivity)
     return Ready(choice, name, model, call, None)
 
 
-def _ready(setup: Setup, key: str, environ: Mapping[str, str]) -> Ready:
+def _ready(setup: Setup, key: str) -> Ready:
     choice = setup.choices[key]
-    if choice.client == OLLAMA:
-        return _local(choice, label(setup, choice))
-    return _mistral(choice, label(setup, choice), environ)
+    return _local(choice, choice.label)
 
 
 def _show_text(text: str, direction: str = AUTO) -> None:
@@ -305,13 +270,11 @@ def _stream(conn: psycopg.Connection, prepared: Prepared, ready: Ready, context:
 def _ask(setup: Setup, ready: Ready, question: str, lang: str, doc_types: Sequence[str]) -> Turn:
     """Retrieve what the chosen model may be sent, stream, record and show one question's answer."""
     context = model_context(ready.call, setup.defaults, setup.rules, doc_types, setup.revision)
-    encode, choice = _encoder(), ready.choice
+    encode = _encoder()
     with st.chat_message("assistant"), psycopg.connect(setup.url, connect_timeout=5) as conn:
         vector = encode(question)
         allowed = ready.call.sensitivity
-        prepared = prepare_with(
-            conn, question, lang, vector, choice.provider, allowed, setup.defaults, setup.rules, doc_types
-        )
+        prepared = prepare_with(conn, question, lang, vector, allowed, setup.defaults, setup.rules, doc_types)
         turn = _stream(conn, prepared, ready, context, answer_direction(setup.rules, lang))
         if turn.answered is None:
             st.error(f"{turn.failure} · recorded as failed call {turn.record_id}")
@@ -325,9 +288,7 @@ def _choose(setup: Setup) -> str:
     """The model chosen in the sidebar, the rules' `default_model` first; kept across runs."""
     keys = list(setup.choices)
     default = keys.index(setup.rules["default_model"])
-    return st.sidebar.radio(
-        "Model", keys, index=default, format_func=lambda key: label(setup, setup.choices[key]), key=CHOICE
-    )
+    return st.sidebar.radio("Model", keys, index=default, format_func=lambda key: setup.choices[key].label, key=CHOICE)
 
 
 def _sidebar(setup: Setup, ready: Ready) -> tuple[str, list[str]]:
@@ -362,7 +323,7 @@ def main() -> None:
     except (ConfigError, GuardError) as error:
         st.error(f"Not started: {error}")
         st.stop()
-    ready = _ready(setup, _choose(setup), os.environ)
+    ready = _ready(setup, _choose(setup))
     try:
         lang, doc_types = _sidebar(setup, ready)
     except psycopg.Error as error:

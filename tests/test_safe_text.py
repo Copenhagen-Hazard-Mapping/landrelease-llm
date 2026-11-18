@@ -13,13 +13,12 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
 
 from landrelease_llm import safe_text
-from landrelease_llm.answer import llm, smoke, terminal
+from landrelease_llm.answer import terminal
 from landrelease_llm.answer.answer import Prepared
-from landrelease_llm.answer.llm import ChatSettings, FakeChatModel, Message, Reply
+from landrelease_llm.answer.llm import FakeChatModel, Message
 from landrelease_llm.answer.prompt import Source
 from landrelease_llm.extraction.disagreements import COLUMNS as DISAGREEMENT_COLUMNS
 from landrelease_llm.extraction.disagreements import write_disagreements
@@ -183,53 +182,6 @@ def test_ask_rows_escape_a_title_heading_and_content() -> None:
 def test_grading_shows_a_chunk_escaped_keeping_its_line_breaks(capsys: pytest.CaptureFixture[str]) -> None:
     grade._show(f"[1/1] {CONTROLS}\n{ARABIC}\n")
     assert capsys.readouterr().out == f"[1/1] {ESCAPED}\n{ARABIC}\n\n"
-
-
-def test_the_smoke_report_escapes_the_model_name_the_api_returned() -> None:
-    assert smoke.report(Reply("Red.", CONTROLS, 1, 1, "stop"))[0] == f"model: {ESCAPED}"
-
-
-class _Refusing:
-    def __init__(self, settings: object) -> None:
-        pass
-
-    def stream(self, messages: object) -> object:
-        error = llm.ChatError("mistral: HTTP 400")
-        error.provider_message = CONTROLS
-        raise error
-
-    def close(self) -> None:
-        pass
-
-
-def test_the_smoke_command_prints_the_providers_message_escaped(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("LLM_MODEL", "mistral-large-4-0")
-    monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-smoke")
-    monkeypatch.setenv("LLM_BASE_URL", "https://api.mistral.ai/v1")  # no default since M-11
-    monkeypatch.setattr(smoke, "OpenAICompatibleChatModel", _Refusing)
-    assert smoke.main([]) == 1
-    assert capsys.readouterr().err == f"failed: mistral: HTTP 400\nprovider's message: {ESCAPED}\n"
-
-
-def test_the_chat_reply_debug_line_escapes_the_model_name(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    environ = {
-        "LLM_BASE_URL": "https://api.mistral.ai/v1",
-        "LLM_MODEL": "mistral-large-4-0",
-        "MISTRAL_API_KEY": "sk-FAKE-debug",
-    }
-    settings = ChatSettings.from_environment(environ, tmp_path / ".env")
-    payload = {
-        "model": CONTROLS,
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": "Red."}, "finish_reason": "stop"}],
-        "usage": {"prompt_tokens": 1, "completion_tokens": 1},
-    }
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
-    caplog.set_level(logging.DEBUG, logger=llm.__name__)
-    llm.OpenAICompatibleChatModel(settings, transport=transport).complete([Message("user", "q")])
-    shown = [record.getMessage() for record in caplog.records if record.getMessage().startswith("chat reply")]
-    assert shown == [f"chat reply: {ESCAPED}, 1 + 1 tokens"]
 
 
 class _Stop(Exception):

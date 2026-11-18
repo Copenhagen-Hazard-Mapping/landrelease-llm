@@ -11,7 +11,7 @@
 # when `git status --porcelain` lists anything; sets HF_HUB_OFFLINE=1 unless it is already set; and starts
 # Streamlit from the repository root, so it reads the repository's .streamlit/config.toml (127.0.0.1, headless,
 # usage statistics off). Without a revision from git nothing starts. The Ask page offers the models of
-# answer/rules/answer.json: the local model only, unless the operator adds an external entry (M-11), as run_ui.sh.
+# answer/rules/answer.json: local models only (CHM item 11a, 2026-11-16), as run_ui.sh.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

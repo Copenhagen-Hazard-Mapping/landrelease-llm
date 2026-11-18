@@ -8,8 +8,8 @@ Isolation (M-17, rules in `isolation.py`), for the whole session:
   loopback names and IP literals;
 - the Mistral key, every proxy variable, `PGHOST`, `PGHOSTADDR`, `PGSERVICE`, `PGSERVICEFILE` and `DATABASE_URL`
   are removed (`DATABASE_URL` is read first, for one comparison);
-- no test reads the developer's `.env`. Tests not marked `db` see an absent file, both as `database.ENV_FILE` and
-  as the chat-model settings' `llm.ENV_FILE`. Tests marked `db`, and Alembic's `migrations/env.py` under them, see a
+- no test reads the developer's `.env`. Tests not marked `db` see an absent file as `database.ENV_FILE`. Tests
+  marked `db`, and Alembic's `migrations/env.py` under them, see a
   private copy (mode 0600, system temp directory, deleted at the end) holding only `TEST_DATABASE_URL` and
   `TEST_ADMIN_DATABASE_URL`, made only when both pass the test guard and neither names `DATABASE_URL`'s database.
 
@@ -47,7 +47,6 @@ from isolation import (
 )
 
 from landrelease_llm import database, private_rules
-from landrelease_llm.answer import llm
 from landrelease_llm.database import TEST_URL_KEY, read_env_file, require_test_url
 from landrelease_llm.testdb import admin_connection as open_admin_connection
 from landrelease_llm.testdb import drop_database, name_of_test_database, recreate_database
@@ -92,7 +91,6 @@ def isolation(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Guard]:
         for name in removed_variables(os.environ):
             patch.delenv(name)
         patch.setattr(database, "ENV_FILE", absent / "database" / ".env")
-        patch.setattr(llm, "ENV_FILE", absent / "llm" / ".env")
         for method in ("connect", "connect_ex"):
             patch.setattr(socket.socket, method, guarded_connect(getattr(socket.socket, method), GUARD))
         for lookup in LOOKUPS:

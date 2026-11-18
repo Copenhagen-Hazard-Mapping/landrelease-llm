@@ -15,7 +15,6 @@ from landrelease_llm.retrieval.grade import ChunkView
 
 RULES = {
     "sources_k": 10,
-    "external_sensitivity": ["public"],
     "languages": {
         "en": {"name": "English", "not_in_sources": "Not in the sources."},
         "ar": {"name": "Arabic", "not_in_sources": "ليس في المصادر."},
@@ -40,7 +39,6 @@ SOURCES = [
 def test_the_committed_rules_name_a_sentence_and_a_name_for_each_language() -> None:
     rules = prompt.load_answer_rules()
     assert rules["sources_k"] == 10
-    assert rules["external_sensitivity"] == ["public"]
     for entry in rules["languages"].values():
         assert entry["name"] and entry["not_in_sources"]
 

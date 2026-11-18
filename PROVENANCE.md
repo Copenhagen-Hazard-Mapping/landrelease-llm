@@ -72,10 +72,9 @@ Each read from the installed package's metadata; added in the Gate 1 phase that 
 
 | package | version locked | licence | used for |
 |---|---|---|---|
-| `httpx` | 0.28.1 | BSD-3-Clause (`License`) | the chat-model client for both providers: Mistral in `src/landrelease_llm/answer/llm.py`, Ollama in `src/landrelease_llm/answer/ollama.py` and `src/landrelease_llm/extraction/client.py`; a direct dependency since 2026-10-08, transitive before |
+| `httpx` | 0.28.1 | BSD-3-Clause (`License`) | the local model's client (Ollama) in `src/landrelease_llm/answer/ollama.py` and `src/landrelease_llm/extraction/client.py`; a direct dependency since 2026-10-08, transitive before |
 | `streamlit` | 1.65.0 | Apache-2.0 (`License-Expression`) | the interface, optional extra `ui` |
 
-`mistralai` (Apache-2.0) was removed on 2026-10-08, unused.
 
 ## Data the code was built and evaluated on
 
@@ -95,9 +94,8 @@ Each read from the installed package's metadata; added in the Gate 1 phase that 
 - This repository ships no third-party documents. Each operator ingests documents of their own and records each
   document's terms of use (`data_terms`), with its sensitivity, in their own private documents list (`documents.json`
   in the private rules folder; its schema is in `private_rules.example/`).
-- The committed configuration offers only the local model, so no document passage goes to an external API (owner,
-  2026-11-13). An operator who adds an external model may send it only documents marked `public`; mark a document
-  `public` only if its terms allow that (see the README's data policy).
+- Only local models are offered, so no document passage goes to an external API (owner, 2026-11-13; CHM item 11a,
+  2026-11-16).
 
 ### Headings and terms from the owner's documents in the tests
 

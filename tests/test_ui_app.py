@@ -8,9 +8,11 @@ record, the chat model and the embedding model are stand-ins, set on the modules
 page does with them is tested here; retrieval, prompt, model and record are tested in groups 1–4. How the page looks
 in a browser — Arabic right to left among them — is the owner's run.
 
-Package F (owner, 2026-10-16): the committed default is the local model. The fixture makes Mistral the default
-(`default_model`), so every test written before F asks Mistral as it did, its assertions unchanged (R16); the local
-model is always a stand-in (`Local`), so no test reaches Ollama. The tests of the choice are at the end.
+Package F (owner, 2026-10-16): the committed default is the local model. The fixture adds a second local entry,
+public documents only, and makes it the default (`default_model`), so every test written before F asks a model sent
+public documents only, as it did, its assertions unchanged (R16). Both local models are stand-ins (`Local`,
+`Second`), so no test reaches Ollama. The tests of the choice are at the end. Local models only (CHM item 11a,
+2026-11-16): the external choice and its tests are gone.
 """
 
 import contextlib
@@ -26,7 +28,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from landrelease_llm import database
-from landrelease_llm.answer import answer, llm, ollama, prompt, record
+from landrelease_llm.answer import answer, ollama, prompt, record
 from landrelease_llm.answer.llm import ChatError, ChatUnavailable, FakeChatModel, Message, ReplyStream
 from landrelease_llm.answer.prompt import Source
 from landrelease_llm.extraction.client import ModelNotPinned
@@ -37,12 +39,7 @@ from landrelease_llm.ui import app
 REPO = Path(__file__).resolve().parents[1]
 APP = REPO / "src" / "landrelease_llm" / "ui" / "app.py"
 UI_URL = "postgresql://landrelease_llm_ui@127.0.0.1:5433/landrelease_llm_dev"
-ENVIRON = {
-    "LANDRELEASE_CODE_REVISION": "abc1234-dirty",
-    "LLM_BASE_URL": "https://api.mistral.ai/v1",
-    "LLM_MODEL": "m-2506",
-    "MISTRAL_API_KEY": "sk-FAKE-ui",
-}
+ENVIRON = {"LANDRELEASE_CODE_REVISION": "abc1234-dirty"}
 TYPES = {"vocab-document-type:report": "report", "vocab-document-type:standard": "standard"}
 DOCUMENTS = [("Field Report on Marked Areas", "report"), ("IMAS 07.11 Land release", "standard")]
 SOURCES = (
@@ -66,21 +63,24 @@ class Stack:
         self.recorded: list[tuple[str, Any, Any, int]] = []
         self.loads = 0
         self.local = Local()
-        self.providers: list[str] = []
+        self.second = Second(self)
         self.sent_allowed: list[list[str]] = []
         self.spinners: list[str] = []
 
-    def prepare(self, conn: object, question: str, lang: str, vector: object, provider: object, *rest: Any) -> Any:
+    def prepare(self, conn: object, question: str, lang: str, vector: object, *rest: Any) -> Any:
         doc_types = list(rest[2])
         self.prepared.append((question, lang, doc_types))
         method = answer.FUSED if lang == "en" else answer.DENSE
         return answer.Prepared(question, lang, method, SOURCES, (Message("user", question),), NOT_IN)
 
-    def prepare_with(self, conn: object, question: str, lang: str, vector: object, provider: Any, *rest: Any) -> Any:
+    def prepare_with(self, conn: object, question: str, lang: str, vector: object, *rest: Any) -> Any:
         allowed, doc_types = rest[0], rest[3]
-        self.providers.append(provider.name)
         self.sent_allowed.append(list(allowed))
-        return self.prepare(conn, question, lang, vector, provider, None, None, doc_types)
+        return self.prepare(conn, question, lang, vector, None, None, doc_types)
+
+    def answer_model(self, settings: Any) -> Any:
+        """Stands in for `OllamaAnswerModel`: Gemma's stand-in for the pinned model, `Second` for the other entry."""
+        return self.local if settings.model == LOCAL_MODEL else self.second
 
     @contextlib.contextmanager
     def spinner(self, text: str, *args: Any, **kwargs: Any) -> Iterator[None]:
@@ -144,16 +144,35 @@ class Local:
         yield {"choices": [{"delta": {}, "finish_reason": "stop"}], "usage": usage}
 
 
+class Second:
+    """The second local model's stand-in: checked and warm, replies with the stack's `model` as it is set."""
+
+    def __init__(self, stack: Stack) -> None:
+        self.stack = stack
+        self.identified = 0
+        self.identify_error: ChatError | None = None
+
+    def identify(self) -> None:
+        self.identified += 1
+        if self.identify_error is not None:
+            raise self.identify_error
+
+    def needs_warm_up(self) -> bool:
+        return False
+
+    def stream(self, messages: Any) -> ReplyStream:
+        return self.stack.model.stream(messages)
+
+
 LOCAL_MODEL = "gemma4-26b:q4km"
 COMMITTED_RULES = prompt.load_answer_rules()
-#: The Mistral entry as an operator would add it to `answer.json`; the committed rules hold none (M-11, 2026-11-13).
-API_ENTRY = {
-    "label": "Mistral Large 4 (API)",
-    "labelled_model": "mistral-large-4-0",
-    "client": "openai_compatible",
+#: A second local entry as an operator might add it to `answer.json`: public documents only.
+SECOND_ENTRY = COMMITTED_RULES["models"]["gemma-local"] | {
+    "label": "Second (local)",
+    "name": "m-2506",
     "sensitivity": ["public"],
 }
-OPERATOR_RULES = COMMITTED_RULES | {"models": COMMITTED_RULES["models"] | {"mistral-api": API_ENTRY}}
+OPERATOR_RULES = COMMITTED_RULES | {"models": COMMITTED_RULES["models"] | {"second-local": SECOND_ENTRY}}
 
 
 @pytest.fixture
@@ -168,12 +187,11 @@ def stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[Stack]:
     monkeypatch.setattr(answer, "sendable_documents", fakes.sendable_documents)
     monkeypatch.setattr(answer, "prepare", fakes.prepare)
     monkeypatch.setattr(answer, "prepare_with", fakes.prepare_with)
-    monkeypatch.setattr(prompt, "load_answer_rules", lambda: OPERATOR_RULES | {"default_model": "mistral-api"})
-    monkeypatch.setattr(ollama, "OllamaAnswerModel", lambda settings: fakes.local)
+    monkeypatch.setattr(prompt, "load_answer_rules", lambda: OPERATOR_RULES | {"default_model": "second-local"})
+    monkeypatch.setattr(ollama, "OllamaAnswerModel", fakes.answer_model)
     monkeypatch.setattr(st, "spinner", fakes.spinner)
     monkeypatch.setattr(record, "record_answer", fakes.record_answer)
     monkeypatch.setattr(record, "record_failure", fakes.record_failure)
-    monkeypatch.setattr(llm, "OpenAICompatibleChatModel", lambda settings: fakes.model)
     monkeypatch.setattr(embed, "load_query_encoder", fakes.encoder)
     st.cache_resource.clear()
     yield fakes
@@ -254,7 +272,7 @@ def test_the_sidebar_offers_the_languages_of_the_answer_rules_and_the_sendable_d
     assert page.exception == []
     assert page.sidebar.selectbox[0].options == ["English", "Arabic"]
     assert page.sidebar.multiselect[0].options == ["report", "standard"]
-    assert stack.allowed == [["public"], ["public"]]  # an external provider: public only (Q8), filter and list
+    assert stack.allowed == [["public"], ["public"]]  # the model's own list (Q8), for the filter and the list
     assert "code abc1234-dirty" in page.sidebar.caption[0].value
     assert stack.loads == 0  # the embedding model loads with the first question, not with the page
 
@@ -364,7 +382,7 @@ class Scripted:
     def _events(self) -> Iterator[Mapping[str, Any]]:
         yield from self.events
         if self.fail:
-            raise ChatUnavailable("mistral: HTTP 503")
+            raise ChatUnavailable("ollama: HTTP 503")
 
 
 def _delta(text: str) -> dict[str, Any]:
@@ -388,7 +406,7 @@ def test_the_not_in_the_sources_state_is_shown(stack: Stack) -> None:
 def test_a_failed_call_is_shown_and_recorded_with_its_error_class(stack: Stack) -> None:
     stack.model = Scripted([_delta("Cancel")], fail=True)
     page = _ask(_page(), "What is cancellation?")
-    assert page.error[0].value == "Failed: ChatUnavailable — mistral: HTTP 503 · recorded as failed call 32"
+    assert page.error[0].value == "Failed: ChatUnavailable — ollama: HTTP 503 · recorded as failed call 32"
     assert [entry[0] for entry in stack.recorded] == ["failure"]
     assert stack.recorded[0][2] == "ChatUnavailable"
 
@@ -420,7 +438,7 @@ def test_a_database_failure_while_answering_is_shown_and_nothing_is_recorded(
 
 
 def _committed_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The committed rules with the operator's Mistral entry added, Gemma the default."""
+    """The committed rules with the operator's second local entry added, Gemma the default."""
     monkeypatch.setattr(prompt, "load_answer_rules", lambda: OPERATOR_RULES)
 
 
@@ -428,20 +446,25 @@ def _model_captions(page: AppTest) -> list[str]:
     return [caption.value for caption in page.caption if caption.value.startswith("Model: ")]
 
 
-def test_the_committed_rules_offer_only_gemma_even_with_mistral_configured_and_nothing_reaches_an_api(
+def test_the_committed_rules_offer_only_gemma_and_external_settings_in_the_environment_change_nothing(
     stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Owner, 2026-11-13 (M-11): with the committed rules the page offers the local model only, although the
-    environment names the Mistral API, a model and a key; no API client is made."""
+    """Owner, 2026-11-13 (M-11); CHM item 11a, 2026-11-16: the committed rules offer the local model only. Variables an
+    external client once read are ignored, and nothing else is asked."""
     monkeypatch.setattr(prompt, "load_answer_rules", lambda: COMMITTED_RULES)
-    made: list[object] = []
-    monkeypatch.setattr(llm, "OpenAICompatibleChatModel", lambda settings: made.append(settings) or stack.model)
+    for key, value in {
+        "LLM_BASE_URL": "https://llm.example/v1",
+        "LLM_MODEL": "m-1",
+        "MISTRAL_API_KEY": "sk-FAKE",
+    }.items():
+        monkeypatch.setenv(key, value)
     page = _ask(_page(), "What is cancellation?")
     assert page.exception == []
     radio = page.sidebar.radio[0]
     assert (radio.options, radio.value) == (["Gemma 4 26B A4B (local)"], "gemma-local")
-    assert (stack.providers, stack.sent_allowed) == (["local"], [["public", "internal"]])
-    assert (made, stack.model.sent) == ([], [])
+    assert stack.sent_allowed == [["public", "internal"]]
+    assert [entry[1].provider for entry in stack.recorded] == ["local"]
+    assert (stack.second.identified, stack.model.sent) == (0, [])
 
 
 def test_the_sidebar_offers_both_models_gemma_first_and_by_default_with_its_documents(
@@ -453,7 +476,7 @@ def test_the_sidebar_offers_both_models_gemma_first_and_by_default_with_its_docu
     radio = page.sidebar.radio[0]
     assert (radio.label, radio.options, radio.value) == (
         "Model",
-        ["Gemma 4 26B A4B (local)", "Mistral m-2506 (API)"],
+        ["Gemma 4 26B A4B (local)", "Second (local)"],
         "gemma-local",
     )
     assert stack.allowed == [["public", "internal"], ["public", "internal"]]
@@ -463,16 +486,6 @@ def test_the_sidebar_offers_both_models_gemma_first_and_by_default_with_its_docu
     assert stack.spinners == ["Loading the local model …"] and app.LOADING == "Loading the local model …"
 
 
-def test_the_mistral_label_is_the_owners_only_while_the_model_is_mistral_large_4(
-    stack: Stack, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("LLM_MODEL", "mistral-large-4-0")
-    page = _page()
-    assert page.sidebar.radio[0].options == ["Gemma 4 26B A4B (local)", "Mistral Large 4 (API)"]
-    assert "Model mistral-large-4-0 (mistral)" in page.sidebar.caption[0].value
-    assert stack.local.identified == 0  # Mistral chosen: the local model is neither checked nor warmed up
-
-
 def test_a_question_to_gemma_is_sent_public_and_internal_documents_and_recorded_as_local(
     stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -480,7 +493,7 @@ def test_a_question_to_gemma_is_sent_public_and_internal_documents_and_recorded_
     page = _ask(_page(), "What is cancellation?")
     assert page.exception == []
     assert app.shown("Gemma answers [1].") in _html(page)
-    assert (stack.providers, stack.sent_allowed) == (["local"], [["public", "internal"]])
+    assert stack.sent_allowed == [["public", "internal"]]
     assert (len(stack.local.sent), stack.model.sent) == (1, [])
     kind, context, answered, _ = stack.recorded[0]
     assert kind == "answer"
@@ -507,48 +520,42 @@ def test_the_owner_switches_models_between_turns_and_each_turn_names_the_model_t
 ) -> None:
     _committed_default(monkeypatch)
     page = _ask(_page(), "One?")
-    page.sidebar.radio[0].set_value("mistral-api").run()
+    page.sidebar.radio[0].set_value("second-local").run()
     page = _ask(page, "Two?")
     assert page.exception == []
-    assert stack.providers == ["local", "mistral"]
-    assert stack.sent_allowed == [["public", "internal"], ["public"]]  # Mistral is never sent an internal chunk
+    assert stack.sent_allowed == [["public", "internal"], ["public"]]  # the second is never sent an internal chunk
     assert (len(stack.local.sent), len(stack.model.sent)) == (1, 1)  # one client per model (R5)
-    assert [entry[1].provider for entry in stack.recorded] == ["local", "mistral"]
-    assert _model_captions(page) == ["Model: Gemma 4 26B A4B (local)", "Model: Mistral m-2506 (API)"]
-    assert stack.local.identified == 2  # not on the runs with Mistral chosen
+    assert [entry[1].model_requested for entry in stack.recorded] == [LOCAL_MODEL, "m-2506"]
+    assert _model_captions(page) == ["Model: Gemma 4 26B A4B (local)", "Model: Second (local)"]
+    assert (stack.local.identified, stack.second.identified) == (2, 2)  # each checked only while chosen
 
 
-def test_each_mistral_question_is_sent_as_one_turn_with_no_earlier_turn(
-    stack: Stack, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Phase 9 (owner, 2026-11-12): no history and no earlier reply is sent, so Mistral's rule on sending thinking
-    chunks back in a multi-turn chat does not apply. Each call is exactly that question's prepared messages."""
+def test_each_question_is_sent_as_one_turn_with_no_earlier_turn(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Q6: no history and no earlier reply is sent. Each call is exactly that question's prepared messages."""
     _committed_default(monkeypatch)
     page = _page()
-    page.run()
-    page.sidebar.radio[0].set_value("mistral-api").run()
+    page.sidebar.radio[0].set_value("second-local").run()
     page = _ask(_ask(page, "One?"), "Two?")
     assert page.exception == []
     assert stack.model.sent == [[Message("user", "One?")], [Message("user", "Two?")]]
 
 
-def test_without_the_key_mistral_is_refused_gemma_still_answers_and_the_page_goes_on(
+def test_a_refused_model_gets_no_question_the_earlier_turn_stays_and_the_page_goes_on(
     stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _committed_default(monkeypatch)
-    monkeypatch.delenv("MISTRAL_API_KEY")
     page = _ask(_page(), "One?")
-    assert [entry[0] for entry in stack.recorded] == ["answer"]
-    page.sidebar.radio[0].set_value("mistral-api").run()
+    stack.second.identify_error = ChatUnavailable("ollama: ConnectError")
+    page.sidebar.radio[0].set_value("second-local").run()
     assert page.exception == []
-    assert page.error[0].value.startswith("Mistral m-2506 (API) is not available: MISTRAL_API_KEY is not set")
+    assert page.error[0].value == "Second (local) is not available: ollama: ConnectError"
     assert page.chat_input[0].proto.disabled
     assert _model_captions(page) == ["Model: Gemma 4 26B A4B (local)"]  # the earlier turn stays
     assert [entry[0] for entry in stack.prepared] == ["One?"]  # no question can be asked: nothing sent to either
-    assert (len(stack.local.sent), len(stack.recorded)) == (1, 1)
+    assert (len(stack.local.sent), stack.model.sent, len(stack.recorded)) == (1, [], 1)
 
 
-def test_with_ollama_unreachable_gemma_is_refused_without_a_warm_up_and_mistral_still_answers(
+def test_with_ollama_unreachable_gemma_is_refused_without_a_warm_up_and_the_second_still_answers(
     stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _committed_default(monkeypatch)
@@ -559,10 +566,10 @@ def test_with_ollama_unreachable_gemma_is_refused_without_a_warm_up_and_mistral_
     assert page.chat_input[0].proto.disabled
     assert stack.local.warmed == 0 and stack.spinners == []
     assert "Model not available" in page.sidebar.caption[0].value
-    page.sidebar.radio[0].set_value("mistral-api").run()
+    page.sidebar.radio[0].set_value("second-local").run()
     page = _ask(page, "One?")
     assert len(page.error) == 0
-    assert (stack.providers, stack.local.sent) == (["mistral"], [])
+    assert (len(stack.model.sent), stack.local.sent) == (1, [])
 
 
 def test_a_digest_without_the_pinned_prefix_refuses_gemma_and_nothing_is_sent(
@@ -576,25 +583,17 @@ def test_a_digest_without_the_pinned_prefix_refuses_gemma_and_nothing_is_sent(
     assert (stack.prepared, stack.local.sent, stack.recorded, stack.local.warmed) == ([], [], [], 0)
 
 
-def test_a_base_url_that_is_not_the_mistral_api_refuses_the_mistral_choice(
+def test_an_entry_whose_base_url_is_not_loopback_stops_the_whole_page_and_no_model_is_checked(
     stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:11434/v1")
+    """CHM item 11a, 2026-11-16: the rules are refused when they load, before any model is checked or asked."""
+    remote = SECOND_ENTRY | {"base_url": "https://llm.example/v1"}
+    rules = COMMITTED_RULES | {"models": COMMITTED_RULES["models"] | {"second-local": remote}}
+    monkeypatch.setattr(prompt, "load_answer_rules", lambda: rules)
     page = _page()
-    assert page.exception == []
-    assert "is not the Mistral API" in page.error[0].value
-    assert page.chat_input[0].proto.disabled
-
-
-def test_a_key_in_the_env_file_stops_the_whole_page_and_no_model_is_checked(
-    stack: Stack, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _committed_default(monkeypatch)
-    monkeypatch.setattr(database, "read_env_file", lambda: {"UI_DATABASE_URL": UI_URL, "MISTRAL_API_KEY": "sk-FAKE"})
-    page = _page()
-    assert page.error[0].value.startswith("Not started: ") and "holds MISTRAL_API_KEY" in page.error[0].value
-    assert "sk-FAKE" not in page.error[0].value
-    assert (len(page.chat_input), len(page.sidebar.radio), stack.local.identified) == (0, 0, 0)
+    assert page.error[0].value.startswith("Not started: ") and "is not loopback" in page.error[0].value
+    checked = (stack.local.identified, stack.second.identified)
+    assert (len(page.chat_input), len(page.sidebar.radio), checked) == (0, 0, (0, 0))
 
 
 def test_without_a_code_revision_the_local_model_is_neither_checked_nor_warmed_up(

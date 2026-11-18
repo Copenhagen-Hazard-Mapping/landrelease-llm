@@ -11,12 +11,12 @@ single retry. The extraction's files are not changed. What this module adds:
 - **The request:** the pinned model, `stream` true, `think` false at the top level (a reply carrying thinking is
   refused, so the switch is no setting), `keep_alive`, and the options with `num_predict` — no `format`, no key.
 - **The reply as `llm.Reply`:** each line is translated into the event shape `llm.ReplyStream` reads, so the model,
-  the token counts (`prompt_eval_count`, `eval_count`) and the finish reason (`done_reason`) arrive as for Mistral,
-  and `done_reason` "length" gives the existing `truncated` flag (`prompt.assess`).
+  the token counts (`prompt_eval_count`, `eval_count`) and the finish reason (`done_reason`) arrive in the shared
+  shape, and `done_reason` "length" gives the existing `truncated` flag (`prompt.assess`).
 - **Refused, as a failed call:** a non-empty `thinking` field (R1, owner, 2026-10-16), and a prompt that reached
   `num_ctx`, which Ollama reports only in the last line, so after the text has streamed (R8). An `{"error": …}` line
   and a line that is not JSON are `ChatError`s naming no text.
-- **One retry before the first line:** a connect error or connect timeout, HTTP 429 or a 5xx, as `llm.py`; never
+- **One retry before the first line:** a connect error or connect timeout, HTTP 429 or a 5xx, as the extraction; never
   after a line has arrived.
 - **Warm-up when cold (R10):** `needs_warm_up` is true until the first request and once the last one is older than
   `keep_alive`, after which Ollama has unloaded the model.

@@ -75,7 +75,7 @@ class Assessment:
 
 
 def load_answer_rules() -> dict[str, Any]:
-    """`rules/answer.json`: the number of sources sent, what an external provider may get, the languages."""
+    """`rules/answer.json`: the number of sources sent, the models, the languages."""
     raw = resources.files("landrelease_llm.answer").joinpath("rules", "answer.json").read_text(encoding="utf-8")
     return json.loads(raw)
 

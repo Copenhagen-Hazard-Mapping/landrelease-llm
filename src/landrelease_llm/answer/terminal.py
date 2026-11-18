@@ -7,10 +7,8 @@
         [--model <key>] [--doc-type <concept ID>] [--code-revision <sha>])
 
 `--model` names an entry of `answer/rules/answer.json`'s `models` block, as the Ask page offers them: the entry's
-own `sensitivity` decides what it is sent, and a local entry is the pinned Ollama model, its digest checked. Without
-it, the rules' `default_model` answers: the local model in the committed rules, which hold no external entry. An
-external model is asked only when the operator adds its entry to the rules and names it (owner, 2026-11-13, M-11);
-`LLM_BASE_URL` and `LLM_MODEL` alone choose nothing.
+own `sensitivity` decides what it is sent, and each entry is a pinned Ollama model on loopback, its digest checked
+(CHM item 11a, 2026-11-16: local models only). Without it, the rules' `default_model` answers.
 
 The same answer as the interface: retrieval, prompt and model through `answer.answer`; the answer streamed to the
 terminal, then the retrieval used, the flags, the "not in the sources" state, the token counts and the numbered
@@ -33,8 +31,8 @@ import psycopg
 
 from landrelease_llm.answer.answer import Answered, Prepared, finish, prepare_with
 from landrelease_llm.answer.display import AI_NOTICE, excerpt, flags_label, retrieval_label, tokens_label
-from landrelease_llm.answer.llm import ChatError, ChatModel, OpenAICompatibleChatModel, Provider
-from landrelease_llm.answer.models import OLLAMA, mistral_settings, model_choices
+from landrelease_llm.answer.llm import ChatError, ChatModel
+from landrelease_llm.answer.models import LOCAL_PROVIDER, model_choices
 from landrelease_llm.answer.ollama import OllamaAnswerModel, ollama_settings
 from landrelease_llm.answer.prompt import NO_HEADING, Source, load_answer_rules
 from landrelease_llm.answer.record import (
@@ -54,11 +52,10 @@ from landrelease_llm.safe_text import terminal_safe
 
 @dataclass(frozen=True)
 class Chosen:
-    """The model `ask --answer` asks: how to open its client, its provider, the sensitivities it may be sent and the
-    context its answers are recorded with."""
+    """The model `ask --answer` asks: how to open its client, the sensitivities it may be sent and the context its
+    answers are recorded with."""
 
     open: Callable[[], ChatModel]
-    provider: Provider
     allowed: tuple[str, ...]
     context: CallContext
 
@@ -130,7 +127,6 @@ def _open_local(settings: OllamaSettings) -> ChatModel:
 
 def _named(
     key: str,
-    environ: Mapping[str, str],
     defaults: Mapping[str, Any],
     rules: Mapping[str, Any],
     doc_types: Sequence[str],
@@ -141,28 +137,22 @@ def _named(
     if key not in choices:
         raise ConfigError(f"--model '{key}' is not one of the models in answer/rules/answer.json: {sorted(choices)}")
     choice = choices[key]
-    if choice.client == OLLAMA:
-        local = ollama_settings(choice.entry)
-        call = ModelCall(choice.provider.name, local.base_url, local.model, choice.sensitivity)
-        context = model_context(call, defaults, rules, doc_types, revision)
-        return Chosen(lambda: _open_local(local), choice.provider, choice.sensitivity, context)
-    api = mistral_settings(environ)
-    call = ModelCall(api.provider.name, api.base_url, api.model, choice.sensitivity)
+    local = ollama_settings(choice.entry)
+    call = ModelCall(LOCAL_PROVIDER, local.base_url, local.model, choice.sensitivity)
     context = model_context(call, defaults, rules, doc_types, revision)
-    return Chosen(lambda: OpenAICompatibleChatModel(api), choice.provider, choice.sensitivity, context)
+    return Chosen(lambda: _open_local(local), choice.sensitivity, context)
 
 
 def choose_model(
     key: str | None,
-    environ: Mapping[str, str],
     defaults: Mapping[str, Any],
     rules: Mapping[str, Any],
     doc_types: Sequence[str],
     revision: str,
 ) -> Chosen:
-    """The entry named by `--model`, else the rules' `default_model` (M-11: the committed default is local);
-    ConfigError if it is not one of the rules' entries."""
-    return _named(key or rules["default_model"], environ, defaults, rules, doc_types, revision)
+    """The entry named by `--model`, else the rules' `default_model`; ConfigError if it is not one of the rules'
+    entries or does not check (`answer.models`)."""
+    return _named(key or rules["default_model"], defaults, rules, doc_types, revision)
 
 
 def main(
@@ -173,7 +163,7 @@ def main(
     defaults, rules = load_defaults(), load_answer_rules()
     try:
         revision = code_revision(given_revision, os.environ)
-        chosen = choose_model(model_key, os.environ, defaults, rules, doc_types, revision)
+        chosen = choose_model(model_key, defaults, rules, doc_types, revision)
         url = require_dev_url(read_env_file())
     except ConfigError as error:
         sys.stderr.write(f"{error}\n")
@@ -192,9 +182,7 @@ def main(
     try:
         with psycopg.connect(url, connect_timeout=5) as conn:
             vector = encode(question)
-            prepared = prepare_with(
-                conn, question, lang, vector, chosen.provider, chosen.allowed, defaults, rules, doc_types
-            )
+            prepared = prepare_with(conn, question, lang, vector, chosen.allowed, defaults, rules, doc_types)
             return run(conn, prepared, model, chosen.context, _write, time.monotonic)
     finally:
         model.close()

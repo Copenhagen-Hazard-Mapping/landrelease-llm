@@ -89,8 +89,6 @@ def test_the_terminal_answer_sets_the_hub_offline_before_it_loads_the_model(monk
     """`ask --answer` (Gate 1): the code revision and the model settings are checked first, then the model loads."""
     _no_env(monkeypatch, terminal)
     monkeypatch.setenv("LANDRELEASE_CODE_REVISION", "abc1234")
-    monkeypatch.setenv("LLM_MODEL", "m-2506")
-    monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-hub")
     monkeypatch.setattr(embed, "load_query_encoder", _loader)
 
     with pytest.raises(Loaded):
@@ -114,8 +112,6 @@ def test_the_interface_sets_the_hub_offline_before_it_loads_the_model(monkeypatc
     monkeypatch.setenv("HF_HUB_OFFLINE", "unset below")  # so that monkeypatch removes what the page sets
     monkeypatch.delenv("HF_HUB_OFFLINE")
     monkeypatch.setenv("LANDRELEASE_CODE_REVISION", "abc1234")
-    monkeypatch.setenv("LLM_MODEL", "m-2506")
-    monkeypatch.setenv("MISTRAL_API_KEY", "sk-FAKE-hub")
     monkeypatch.setattr(database, "read_env_file", lambda: {"UI_DATABASE_URL": "postgresql://u@[::1]:5433/x_test"})
     monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: contextlib.nullcontext(None))
     monkeypatch.setattr(answer, "document_types", lambda conn, allowed: {})

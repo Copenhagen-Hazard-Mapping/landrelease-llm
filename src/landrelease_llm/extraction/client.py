@@ -6,11 +6,9 @@
 Everything that fixes a request lives in `rules/extraction.json`, not in `.env`: the model's name and digest prefix,
 the base URL, the thinking switch (`think`, off by default), the options (temperature 0, top_k 1, top_p 1, a seed,
 `num_ctx`), `num_predict` and the timeouts, each by the switch, and `keep_alive`, how long Ollama keeps the model
-loaded after a request. So `LLM_MODEL` and `LLM_BASE_URL` stay the answer
-interface's and cannot send extraction text anywhere.
+loaded after a request; no environment variable chooses the model or the server.
 
-- **Local only.** The base URL's host goes through the answer interface's provider registry; a host it does not know,
-  or an external one, is refused before any request. No key is read.
+- **Local only.** A base URL whose host is not loopback is refused before any request. No key is read.
 - **Pinned by digest.** `identify` reads `/api/tags`, `/api/show` and `/api/version`; a model missing from the tags,
   or with a digest that does not start with the rules' prefix, is refused.
 - **Loaded once.** `warm_up` sends the same options and `keep_alive` as `chat`: Ollama reloads a model whose
@@ -22,7 +20,7 @@ interface's and cannot send extraction text anywhere.
   content that is not JSON or does not match the schema. With the switch on, the thinking is kept beside the reply and
   is never evidence.
 - **One retry before a reply begins:** a connect error or connect timeout, HTTP 429 or a 5xx is retried once, as in
-  the answer interface (`answer/llm.py`); a refused reply, a reply timeout and a 4xx are not.
+  the Ask page's local model (`answer/ollama.py`); a refused reply, a reply timeout and a 4xx are not.
 
 Errors carry the HTTP status or the transport error's class, never a response body. This module builds no prompt and
 checks no evidence; that is the extraction's own work.
@@ -41,7 +39,6 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from landrelease_llm.answer.llm import (
-    PROVIDERS,
     ChatConnectTimeout,
     ChatError,
     ChatTimeout,
@@ -66,11 +63,9 @@ def load_extraction_rules() -> dict[str, Any]:
     return merged(json.loads(raw), load_private("extraction.json"))
 
 
-def _local_base_url(base_url: str) -> str:
-    """`base_url` without a trailing slash, if its host is a local provider; refused otherwise."""
-    host = urlsplit(base_url).hostname or ""
-    provider = PROVIDERS.get(host)
-    if provider is None or provider.external:
+def local_base_url(base_url: str) -> str:
+    """`base_url` without a trailing slash, if its host is loopback; refused otherwise."""
+    if (urlsplit(base_url).hostname or "") not in LOOPBACK_HOSTS:
         hosts = ", ".join(sorted(LOOPBACK_HOSTS))
         raise ConfigError(f"extraction base URL '{base_url}' is not loopback; the extraction runs only on {hosts}")
     return base_url.rstrip("/")
@@ -190,7 +185,7 @@ class OllamaChatModel:
     def __init__(self, settings: OllamaSettings, transport: httpx.BaseTransport | None = None) -> None:
         self.settings = settings
         self._client = httpx.Client(
-            base_url=_local_base_url(settings.base_url),
+            base_url=local_base_url(settings.base_url),
             timeout=httpx.Timeout(settings.reply_timeout_s, connect=settings.connect_timeout_s),
             transport=transport,
             trust_env=False,

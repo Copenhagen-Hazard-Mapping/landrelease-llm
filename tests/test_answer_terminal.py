@@ -10,7 +10,6 @@ marked `db` records into the test database at the head revision.
 
 import contextlib
 from collections.abc import Callable, Iterator, Mapping
-from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -21,9 +20,6 @@ from alembic.config import Config
 from landrelease_llm.answer import record, terminal
 from landrelease_llm.answer.answer import Prepared, finish
 from landrelease_llm.answer.llm import (
-    LOCAL,
-    MISTRAL,
-    ChatSettings,
     ChatUnavailable,
     FakeChatModel,
     Message,
@@ -177,7 +173,7 @@ class FailingAfterOnePiece:
 
     def _events(self) -> Iterator[Mapping[str, Any]]:
         yield {"model": "m-2506", "choices": [{"delta": {"content": "Cancel"}}]}
-        raise ChatUnavailable("mistral: HTTP 503")
+        raise ChatUnavailable("ollama: HTTP 503")
 
 
 def test_a_failed_call_is_reported_and_recorded_with_its_error_class(stored: Stored) -> None:
@@ -187,7 +183,7 @@ def test_a_failed_call_is_reported_and_recorded_with_its_error_class(stored: Sto
     assert written == [
         "Cancel",
         "\n\n",
-        "failed: ChatUnavailable — mistral: HTTP 503\n",
+        "failed: ChatUnavailable — ollama: HTTP 503\n",
         "recorded as failed call 18\n",
     ]
     assert stored.calls == [("failure", "ChatUnavailable", 500)]
@@ -213,15 +209,13 @@ def test_ask_answer_without_a_code_revision_stops_before_loading_the_model(
     assert no_model == []
 
 
-def test_ask_answer_without_a_model_asks_the_local_default_and_needs_no_llm_model(
+def test_ask_answer_without_a_model_asks_the_local_default_and_stops_before_loading_on_missing_configuration(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, no_model: list[str]
 ) -> None:
-    """M-11 (owner, 2026-11-13): the local default needs no `LLM_MODEL`; the run still stops before the embedding
+    """M-11 (owner, 2026-11-13): the local default needs no model setting; the run still stops before the embedding
     model loads when the rest of the configuration is missing (here the database URL)."""
-    monkeypatch.delenv("LLM_MODEL", raising=False)
     assert ask.main(["What is cancellation?", "--lang", "en", "--answer", "--code-revision", "abc1234"]) == 2
-    err = capsys.readouterr().err
-    assert "LLM_MODEL" not in err and "DEV_DATABASE_URL" in err
+    assert "DEV_DATABASE_URL" in capsys.readouterr().err
     assert no_model == []
 
 
@@ -240,63 +234,46 @@ def test_options_that_do_not_go_together_are_refused(extra: list[str], no_model:
 
 ANSWER_RULES = load_answer_rules()
 GEMMA = ANSWER_RULES["models"]["gemma-local"]
-#: An external entry as an operator would add it to `answer.json` (the committed rules hold none, M-11).
-API_ENTRY = {"label": "Mistral Large 4 (API)", "client": "openai_compatible", "sensitivity": ["public"]}
-OPERATOR_RULES = ANSWER_RULES | {"models": ANSWER_RULES["models"] | {"mistral-api": API_ENTRY}}
-API_ENVIRON = {
-    "LLM_BASE_URL": "https://api.mistral.ai/v1",
-    "LLM_MODEL": "mistral-large-4-0",
-    "MISTRAL_API_KEY": "sk-FAKE-terminal-key",
-}
-RELAY_ENVIRON = {"LLM_BASE_URL": "http://127.0.0.1:4000/v1", "LLM_MODEL": "relay-model-1"}
+#: A second local entry, public documents only, as an operator might add it.
+PUBLIC_ENTRY = GEMMA | {"label": "Public only", "sensitivity": ["public"]}
+OPERATOR_RULES = ANSWER_RULES | {"models": ANSWER_RULES["models"] | {"public-local": PUBLIC_ENTRY}}
 DEV_URL = "postgresql://u@127.0.0.1:5433/landrelease_llm_dev"
 
 
-def _choose(key: str | None, environ: Mapping[str, str], rules: Mapping[str, Any] = ANSWER_RULES) -> terminal.Chosen:
-    return terminal.choose_model(key, environ, load_defaults(), rules, ["vocab-document-type:report"], "abc1234")
+def _choose(key: str | None, rules: Mapping[str, Any] = ANSWER_RULES) -> terminal.Chosen:
+    return terminal.choose_model(key, load_defaults(), rules, ["vocab-document-type:report"], "abc1234")
 
 
 def test_a_named_local_entry_is_sent_what_its_entry_allows() -> None:
-    chosen = _choose("gemma-local", {})
-    assert (chosen.provider, chosen.allowed) == (LOCAL, tuple(GEMMA["sensitivity"]))
+    chosen = _choose("gemma-local")
+    assert chosen.allowed == tuple(GEMMA["sensitivity"])
     context = chosen.context
     assert (context.provider, context.base_url_host, context.model_requested) == ("local", "127.0.0.1", GEMMA["name"])
     assert context.retrieval["sensitivity"] == GEMMA["sensitivity"]
     assert "internal" in chosen.allowed
 
 
-def test_a_named_local_entry_takes_nothing_from_llm_base_url_or_llm_model() -> None:
-    chosen = _choose("gemma-local", RELAY_ENVIRON | API_ENVIRON)
-    context = chosen.context
-    assert (context.base_url_host, context.model_requested) == ("127.0.0.1", GEMMA["name"])
-    assert chosen.allowed == tuple(GEMMA["sensitivity"])
-
-
-def test_a_named_api_entry_is_sent_public_chunks_only_and_only_over_the_mistral_api() -> None:
-    chosen = _choose("mistral-api", API_ENVIRON, OPERATOR_RULES)
-    assert (chosen.provider, chosen.allowed) == (MISTRAL, ("public",))
+def test_a_second_local_entry_is_sent_only_what_its_entry_allows() -> None:
+    chosen = _choose("public-local", OPERATOR_RULES)
+    assert chosen.allowed == ("public",)
     assert chosen.context.retrieval["sensitivity"] == ["public"]
-    with pytest.raises(ConfigError, match="not the Mistral API"):
-        _choose("mistral-api", API_ENVIRON | {"LLM_BASE_URL": RELAY_ENVIRON["LLM_BASE_URL"]}, OPERATOR_RULES)
 
 
-def test_the_committed_rules_name_no_api_entry() -> None:
-    with pytest.raises(ConfigError, match="'mistral-api' is not one of the models"):
-        _choose("mistral-api", API_ENVIRON)
+def test_the_committed_rules_name_only_the_local_entry() -> None:
+    with pytest.raises(ConfigError, match="'public-local' is not one of the models"):
+        _choose("public-local")
 
 
 def test_an_unknown_model_key_is_refused_naming_the_known_ones() -> None:
     with pytest.raises(ConfigError) as excinfo:
-        _choose("other-model", API_ENVIRON)
+        _choose("other-model")
     assert all(name in str(excinfo.value) for name in ("'other-model'", "gemma-local"))
 
 
-@pytest.mark.parametrize("environ", [{}, API_ENVIRON, RELAY_ENVIRON], ids=["nothing", "mistral", "relay"])
-def test_without_a_model_key_the_rules_default_is_asked_whatever_the_environment_names(environ: dict) -> None:
-    """Owner, 2026-11-13 (M-11): `LLM_BASE_URL`, `LLM_MODEL` and a key in the environment no longer choose the model;
-    only an entry of `answer.json` does, and the committed default is the local one."""
-    chosen = _choose(None, environ)
-    assert (chosen.provider, chosen.allowed) == (LOCAL, tuple(GEMMA["sensitivity"]))
+def test_without_a_model_key_the_rules_default_is_asked() -> None:
+    """Owner, 2026-11-13 (M-11): only an entry of `answer.json` chooses the model; the committed default is local."""
+    chosen = _choose(None, OPERATOR_RULES)
+    assert chosen.allowed == tuple(GEMMA["sensitivity"])
     assert (chosen.context.base_url_host, chosen.context.model_requested) == ("127.0.0.1", GEMMA["name"])
 
 
@@ -334,7 +311,7 @@ def test_with_a_named_local_model_the_digest_is_checked_and_internal_chunks_are_
         def close(self) -> None:
             calls["closed"] = True
 
-    def prepare_with(conn: Any, question: str, lang: str, vector: Any, provider: Any, allowed: Any, *rest: Any) -> Any:
+    def prepare_with(conn: Any, question: str, lang: str, vector: Any, allowed: Any, *rest: Any) -> Any:
         calls["allowed"] = allowed
         return _prepared()
 
@@ -380,12 +357,11 @@ def corpus(empty_database_url: str, alembic_config: Config) -> str:
 
 
 @pytest.mark.db
-def test_the_run_records_the_answer_it_reports(corpus: str, tmp_path: Path) -> None:
-    environ = {"LLM_BASE_URL": "https://api.mistral.ai/v1", "LLM_MODEL": "m-2506", "MISTRAL_API_KEY": "sk-FAKE-t"}
-    settings = ChatSettings.from_environment(environ, tmp_path / ".env")
+def test_the_run_records_the_answer_it_reports(corpus: str) -> None:
+    model = record.ModelCall("local", "http://127.0.0.1:11434", "m-2506", ("public",))
     defaults = {"sensitivity": ["public"], "depth": 50, "rrf_k": 60, "fused_depth": 50, "embedding_model_id": 1}
-    rules = {"sources_k": 10, "external_sensitivity": ["public"], "languages": {}}
-    context = record.call_context(settings, defaults, rules, [], "abc1234-dirty")
+    rules = {"sources_k": 10, "languages": {}}
+    context = record.model_context(model, defaults, rules, [], "abc1234-dirty")
     written: list[str] = []
     with psycopg.connect(corpus, connect_timeout=5) as conn:
         status = terminal.run(

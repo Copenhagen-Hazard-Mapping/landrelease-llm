@@ -1,13 +1,11 @@
 # Copyright 2026 Copenhagen Hazard Mapping and GeoLambda GmbH
 # SPDX-License-Identifier: Apache-2.0
 
-"""Answering: what may be sent to which provider (Q8), how a question is searched (Q3), the call and its flags.
+"""Answering: what may be sent to which model (Q8), how a question is searched (Q3), the call and its flags.
 
 Tests without a mark need no database and use the fake model. Tests marked `db` use the test database at the head
 revision and a synthetic English-only corpus: two documents, one `public`, one `internal`; hand-made unit vectors.
 """
-
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -16,14 +14,13 @@ from alembic.config import Config
 
 from landrelease_llm.answer import answer
 from landrelease_llm.answer.answer import NotSendable, Prepared
-from landrelease_llm.answer.llm import LOCAL, MISTRAL, ChatSettings, FakeChatModel, Message
+from landrelease_llm.answer.llm import FakeChatModel, Message
 from landrelease_llm.answer.prompt import Source
 from landrelease_llm.retrieval.defaults import load_defaults
 from landrelease_llm.retrieval.grade import ChunkView
 
 RULES = {
     "sources_k": 10,
-    "external_sensitivity": ["public"],
     "languages": {
         "en": {"name": "English", "not_in_sources": "Not in the sources."},
         "ar": {"name": "Arabic", "not_in_sources": "ليس في المصادر."},
@@ -36,29 +33,10 @@ def _source(n: int, sensitivity: str) -> Source:
     return Source(n=n, score=0.5, view=ChunkView(100 + n, "Doc", ("H",), 1, 1, "text"), sensitivity=sensitivity)
 
 
-# What may be sent (Q8): the provider's own `external`, never its host
+# What may be sent (Q8): the model's own allowlist
 
 
-def test_an_external_provider_may_be_sent_public_chunks_only() -> None:
-    assert answer.sendable_sensitivity(MISTRAL, DEFAULTS, RULES) == ("public",)
-
-
-def test_a_local_provider_may_be_sent_what_retrieval_allows() -> None:
-    assert answer.sendable_sensitivity(LOCAL, DEFAULTS, RULES) == ("public", "internal")
-
-
-def test_an_unnamed_loopback_server_is_sent_public_chunks_only(tmp_path: Path) -> None:
-    """M-06: what listens on a loopback port is not checked, so it is not trusted with internal chunks; only a model
-    named in the rules is (`ask --answer --model`, the Ask page)."""
-    environ = {"LLM_BASE_URL": "http://127.0.0.1:4000/v1", "LLM_MODEL": "relay-model-1"}
-    settings = ChatSettings.from_environment(environ, tmp_path / ".env")
-    allowed = answer.sendable_sensitivity(settings.provider, DEFAULTS, RULES)
-    assert allowed == ("public",)
-    with pytest.raises(NotSendable):
-        answer.check_sendable([_source(1, "internal")], allowed)
-
-
-def test_a_source_not_allowed_for_the_provider_is_refused_before_sending_naming_its_chunk() -> None:
+def test_a_source_not_allowed_for_the_model_is_refused_before_sending_naming_its_chunk() -> None:
     with pytest.raises(NotSendable) as excinfo:
         answer.check_sendable([_source(1, "public"), _source(2, "internal")], ("public",))
     assert "102" in str(excinfo.value)
@@ -84,28 +62,30 @@ def _prepare_with_stubs(monkeypatch: pytest.MonkeyPatch, sources: list[Source]) 
     monkeypatch.setattr(answer, "_sources", lambda conn, hits: sources)
 
 
-def test_an_external_provider_is_refused_an_internal_source_even_if_its_allowlist_names_internal(
+def test_a_model_with_internal_in_its_allowlist_is_sent_the_internal_source(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _prepare_with_stubs(monkeypatch, [_source(1, "internal"), _source(2, "public")])
-    with pytest.raises(NotSendable, match="101"):
-        answer.prepare_with(None, "q", "en", [0.0], MISTRAL, ("public", "internal"), DEFAULTS, RULES)
-
-
-def test_a_local_provider_with_internal_in_its_allowlist_is_sent_the_internal_source(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _prepare_with_stubs(monkeypatch, [_source(1, "internal"), _source(2, "public")])
-    prepared = answer.prepare_with(None, "q", "en", [0.0], LOCAL, ("public", "internal"), DEFAULTS, RULES)
+    prepared = answer.prepare_with(None, "q", "en", [0.0], ("public", "internal"), DEFAULTS, RULES)
     assert [source.sensitivity for source in prepared.sources] == ["internal", "public"]
 
 
-def test_a_source_outside_the_models_allowlist_is_refused_for_a_local_provider_too(
+def test_a_source_outside_the_models_allowlist_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _prepare_with_stubs(monkeypatch, [_source(1, "internal")])
-    with pytest.raises(NotSendable):
-        answer.prepare_with(None, "q", "en", [0.0], LOCAL, ("public",), DEFAULTS, RULES)
+    with pytest.raises(NotSendable, match="101"):
+        answer.prepare_with(None, "q", "en", [0.0], ("public",), DEFAULTS, RULES)
+
+
+def test_prepare_uses_retrievals_own_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = []
+    monkeypatch.setattr(
+        answer, "_search", lambda conn, q, lang, v, defaults, allowed, d: seen.append(allowed) or ("rrf", [])
+    )
+    monkeypatch.setattr(answer, "_sources", lambda conn, hits: [])
+    answer.prepare(None, "q", "en", [0.0], DEFAULTS, RULES)
+    assert seen == [("public", "internal")]
 
 
 # How a question is searched (Q3)
@@ -204,9 +184,12 @@ def corpus(empty_database_url: str, alembic_config: Config) -> str:
     return empty_database_url
 
 
-def _prepare(url: str, question: str, lang: str, provider, rules: dict = RULES) -> Prepared:
+PUBLIC, BOTH = ("public",), ("public", "internal")
+
+
+def _prepare(url: str, question: str, lang: str, allowed: tuple[str, ...], rules: dict = RULES) -> Prepared:
     with psycopg.connect(url, connect_timeout=5) as conn:
-        return answer.prepare(conn, question, lang, vector({0: 1.0}), provider, load_defaults(), rules)
+        return answer.prepare_with(conn, question, lang, vector({0: 1.0}), allowed, load_defaults(), rules)
 
 
 def _names(prepared: Prepared) -> list[str]:
@@ -214,21 +197,23 @@ def _names(prepared: Prepared) -> list[str]:
 
 
 @pytest.mark.db
-def test_an_external_provider_never_gets_the_internal_chunk_even_when_it_is_nearest(corpus: str) -> None:
-    prepared = _prepare(corpus, "cancellation", "en", MISTRAL)
+def test_a_public_only_model_never_gets_the_internal_chunk_even_when_it_is_nearest(corpus: str) -> None:
+    prepared = _prepare(corpus, "cancellation", "en", PUBLIC)
     assert "internal-nearest" not in _names(prepared)
     assert {source.sensitivity for source in prepared.sources} == {"public"}
     assert "internal review" not in prepared.messages[1].content
 
 
 @pytest.mark.db
-def test_a_local_provider_gets_the_internal_chunk(corpus: str) -> None:
-    assert "internal-nearest" in _names(_prepare(corpus, "cancellation", "en", LOCAL))
+def test_prepare_with_retrievals_allowlist_gets_the_internal_chunk(corpus: str) -> None:
+    with psycopg.connect(corpus, connect_timeout=5) as conn:
+        prepared = answer.prepare(conn, "cancellation", "en", vector({0: 1.0}), load_defaults(), RULES)
+    assert "internal-nearest" in _names(prepared)
 
 
 @pytest.mark.db
 def test_an_english_question_is_searched_by_rrf_and_its_sources_numbered_in_rank_order(corpus: str) -> None:
-    prepared = _prepare(corpus, "cancellation", "en", MISTRAL)
+    prepared = _prepare(corpus, "cancellation", "en", PUBLIC)
     assert prepared.method == "rrf"
     assert _names(prepared) == ["public-near", "public-far"]
     assert [source.n for source in prepared.sources] == [1, 2]
@@ -240,7 +225,7 @@ def test_an_english_question_is_searched_by_rrf_and_its_sources_numbered_in_rank
 
 @pytest.mark.db
 def test_an_arabic_question_over_an_english_corpus_is_searched_dense_only_and_answered_in_arabic(corpus: str) -> None:
-    prepared = _prepare(corpus, "ما هو الإلغاء؟", "ar", MISTRAL)
+    prepared = _prepare(corpus, "ما هو الإلغاء؟", "ar", PUBLIC)
     assert prepared.method == "dense"
     assert _names(prepared) == ["public-near", "public-far"]
     assert prepared.not_in_sources == "ليس في المصادر."
@@ -249,7 +234,7 @@ def test_an_arabic_question_over_an_english_corpus_is_searched_dense_only_and_an
 
 @pytest.mark.db
 def test_at_most_sources_k_chunks_are_sent(corpus: str) -> None:
-    prepared = _prepare(corpus, "cancellation", "en", LOCAL, RULES | {"sources_k": 2})
+    prepared = _prepare(corpus, "cancellation", "en", BOTH, RULES | {"sources_k": 2})
     assert len(prepared.sources) == 2
 
 
@@ -258,7 +243,7 @@ def test_a_source_knows_whether_its_document_records_note_markers(corpus: str) -
     """Q4 (owner, 2026-10-12): only for showing `(note n)`; what is sent drops the markers either way."""
     with psycopg.connect(corpus, connect_timeout=5) as conn:
         conn.execute("""UPDATE rag.document SET attrs = '{"note_markers": 1}' WHERE sha256 = 'p1'""")
-    prepared = _prepare(corpus, "cancellation", "en", LOCAL)
+    prepared = _prepare(corpus, "cancellation", "en", BOTH)
     assert {source.view.heading_path[0]: source.notes for source in prepared.sources} == {
         "internal-nearest": False,
         "public-near": True,
@@ -267,7 +252,7 @@ def test_a_source_knows_whether_its_document_records_note_markers(corpus: str) -
 
 
 @pytest.mark.db
-def test_the_document_types_offered_are_those_of_the_documents_the_provider_may_be_sent(corpus: str) -> None:
+def test_the_document_types_offered_are_those_of_the_documents_the_model_may_be_sent(corpus: str) -> None:
     with psycopg.connect(corpus, connect_timeout=5) as conn:
         conn.execute(
             "INSERT INTO ontology.concept (id, scheme_id, kind, pref_label_en, path, depth) VALUES "
@@ -284,7 +269,7 @@ def test_the_document_types_offered_are_those_of_the_documents_the_provider_may_
 
 
 @pytest.mark.db
-def test_the_documents_listed_are_those_the_provider_may_be_sent_with_their_type(corpus: str) -> None:
+def test_the_documents_listed_are_those_the_model_may_be_sent_with_their_type(corpus: str) -> None:
     """Owner, 2026-10-12 (5b): the sidebar's list, by the same rule as the document-type filter."""
     with psycopg.connect(corpus, connect_timeout=5) as conn:
         external = answer.sendable_documents(conn, ["public"])
@@ -293,26 +278,13 @@ def test_the_documents_listed_are_those_the_provider_may_be_sent_with_their_type
     assert local == [("Title i1", "report"), ("Title p1", "report")]
 
 
-def _prepare_with(url: str, provider, allowed: tuple[str, ...]) -> Prepared:
-    with psycopg.connect(url, connect_timeout=5) as conn:
-        return answer.prepare_with(
-            conn, "cancellation", "en", vector({0: 1.0}), provider, allowed, load_defaults(), RULES
-        )
-
-
 @pytest.mark.db
-def test_with_the_models_own_allowlists_mistral_never_gets_the_nearest_internal_chunk_and_gemma_does(
+def test_with_the_models_own_allowlists_a_public_only_model_never_gets_the_nearest_internal_chunk(
     corpus: str,
 ) -> None:
-    mistral = _prepare_with(corpus, MISTRAL, ("public",))
-    assert "internal-nearest" not in _names(mistral)
-    assert "internal review" not in mistral.messages[1].content
-    gemma = _prepare_with(corpus, LOCAL, ("public", "internal"))
-    assert _names(gemma)[0] == "internal-nearest"
-    assert "internal review" in gemma.messages[1].content
-
-
-@pytest.mark.db
-def test_an_external_provider_given_internal_in_its_allowlist_is_refused_before_sending(corpus: str) -> None:
-    with pytest.raises(NotSendable, match="'internal'"):
-        _prepare_with(corpus, MISTRAL, ("public", "internal"))
+    public = _prepare(corpus, "cancellation", "en", PUBLIC)
+    assert "internal-nearest" not in _names(public)
+    assert "internal review" not in public.messages[1].content
+    both = _prepare(corpus, "cancellation", "en", BOTH)
+    assert _names(both)[0] == "internal-nearest"
+    assert "internal review" in both.messages[1].content

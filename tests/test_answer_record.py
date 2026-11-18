@@ -7,8 +7,6 @@ Tests without a mark need no database. Tests marked `db` use the test database a
 document and two chunks; the prepared answer is built by hand, the reply by the fake model.
 """
 
-from pathlib import Path
-
 import psycopg
 import pytest
 from alembic import command
@@ -16,11 +14,12 @@ from alembic.config import Config
 
 from landrelease_llm.answer import record
 from landrelease_llm.answer.answer import Prepared, complete, finish
-from landrelease_llm.answer.llm import ChatSettings, ChatTimeout, FakeChatModel, Message, Reply
+from landrelease_llm.answer.llm import ChatTimeout, FakeChatModel, Message, Reply
 from landrelease_llm.answer.prompt import Source
 from landrelease_llm.retrieval.grade import ChunkView
 
-FAKE_KEY = "sk-FAKE-recognisable-record-51d0"
+#: Text a failed call's message could carry from the server; it must reach no column.
+SERVER_TEXT = "FAKE-server-text-record-51d0"
 DEFAULTS = {
     "sensitivity": ["public", "internal"],
     "depth": 50,
@@ -28,23 +27,21 @@ DEFAULTS = {
     "fused_depth": 50,
     "embedding_model_id": 1,
 }
-RULES = {"sources_k": 10, "external_sensitivity": ["public"], "languages": {}}
+RULES = {"sources_k": 10, "languages": {}}
 
 
-def _settings(tmp_path: Path) -> ChatSettings:
-    environ = {"LLM_BASE_URL": "https://api.mistral.ai/v1", "LLM_MODEL": "m-2506", "MISTRAL_API_KEY": FAKE_KEY}
-    return ChatSettings.from_environment(environ, tmp_path / ".env")
+PUBLIC_MODEL = record.ModelCall("local", "http://127.0.0.1:11434/", "m-2506", ("public",))
 
 
-def _context(tmp_path: Path) -> record.CallContext:
-    return record.call_context(_settings(tmp_path), DEFAULTS, RULES, ["vocab-document-type:report"], "abc1234")
+def _context() -> record.CallContext:
+    return record.model_context(PUBLIC_MODEL, DEFAULTS, RULES, ["vocab-document-type:report"], "abc1234")
 
 
-def test_the_call_context_holds_the_host_and_the_parameters_but_never_the_key(tmp_path: Path) -> None:
-    context = _context(tmp_path)
+def test_the_context_holds_the_host_and_the_parameters() -> None:
+    context = _context()
     assert context == record.CallContext(
-        provider="mistral",
-        base_url_host="api.mistral.ai",
+        provider="local",
+        base_url_host="127.0.0.1",
         model_requested="m-2506",
         retrieval={
             "sources_k": 10,
@@ -57,7 +54,6 @@ def test_the_call_context_holds_the_host_and_the_parameters_but_never_the_key(tm
         filters={"doc_types": ["vocab-document-type:report"]},
         code_revision="abc1234",
     )
-    assert FAKE_KEY not in repr(context)
 
 
 LOCAL_MODEL = record.ModelCall("local", "http://127.0.0.1:11434", "gemma4-26b:q4km", ("public", "internal"))
@@ -71,12 +67,6 @@ def test_the_context_of_a_model_chosen_on_the_page_holds_its_provider_host_model
         "gemma4-26b:q4km",
     )
     assert context.retrieval["sensitivity"] == ["public", "internal"]
-
-
-def test_the_call_context_is_the_model_context_of_its_settings(tmp_path: Path) -> None:
-    mistral = record.ModelCall("mistral", "https://api.mistral.ai/v1", "m-2506", ("public",))
-    expected = record.model_context(mistral, DEFAULTS, RULES, ["vocab-document-type:report"], "abc1234")
-    assert _context(tmp_path) == expected
 
 
 # Against the test database
@@ -129,10 +119,10 @@ STORED_SOURCES = [
 
 
 @pytest.mark.db
-def test_an_answer_is_recorded_with_every_field_and_its_sources(corpus: str, tmp_path: Path) -> None:
+def test_an_answer_is_recorded_with_every_field_and_its_sources(corpus: str) -> None:
     answered = complete(_prepared(), FakeChatModel(["Cancellation [1] [4]."], model="m-2506"))
     with psycopg.connect(corpus, connect_timeout=5) as conn:
-        answer_id = record.record_answer(conn, _context(tmp_path), answered, latency_ms=840)
+        answer_id = record.record_answer(conn, _context(), answered, latency_ms=840)
         row = conn.execute(ANSWER_COLUMNS, [answer_id]).fetchone()
         sources = conn.execute(SOURCE_COLUMNS, [answer_id]).fetchall()
     assert row == (
@@ -148,8 +138,8 @@ def test_an_answer_is_recorded_with_every_field_and_its_sources(corpus: str, tmp
             "embedding_model_id": 1,
             "sensitivity": ["public"],
         },
-        "mistral",
-        "api.mistral.ai",
+        "local",
+        "127.0.0.1",
         "m-2506",
         "m-2506",
         "2026-10-12.2",
@@ -168,10 +158,10 @@ def test_an_answer_is_recorded_with_every_field_and_its_sources(corpus: str, tmp
 
 
 @pytest.mark.db
-def test_a_failed_call_is_recorded_with_its_error_class_and_no_message_text(corpus: str, tmp_path: Path) -> None:
-    error = ChatTimeout(f"mistral: no reply within 60 s {FAKE_KEY}")
+def test_a_failed_call_is_recorded_with_its_error_class_and_no_message_text(corpus: str) -> None:
+    error = ChatTimeout(f"ollama: no reply within 60 s {SERVER_TEXT}")
     with psycopg.connect(corpus, connect_timeout=5) as conn:
-        answer_id = record.record_failure(conn, _context(tmp_path), _prepared(), error, latency_ms=60000)
+        answer_id = record.record_failure(conn, _context(), _prepared(), error, latency_ms=60000)
         row = conn.execute(ANSWER_COLUMNS, [answer_id]).fetchone()
         sources = conn.execute(SOURCE_COLUMNS, [answer_id]).fetchall()
     assert row[7:] == (None, "2026-10-12.2", None, None, [], [], [], None, None, 60000, "abc1234", "ChatTimeout")
@@ -179,24 +169,24 @@ def test_a_failed_call_is_recorded_with_its_error_class_and_no_message_text(corp
 
 
 @pytest.mark.db
-def test_the_key_appears_in_no_recorded_column(corpus: str, tmp_path: Path) -> None:
+def test_a_failed_calls_message_appears_in_no_recorded_column(corpus: str) -> None:
     answered = complete(_prepared(), FakeChatModel(["Cancellation [1]."]))
     with psycopg.connect(corpus, connect_timeout=5) as conn:
-        record.record_answer(conn, _context(tmp_path), answered, latency_ms=1)
-        record.record_failure(conn, _context(tmp_path), _prepared(), ChatTimeout(FAKE_KEY), latency_ms=1)
+        record.record_answer(conn, _context(), answered, latency_ms=1)
+        record.record_failure(conn, _context(), _prepared(), ChatTimeout(SERVER_TEXT), latency_ms=1)
         rows = conn.execute(
             "SELECT row_to_json(a)::text FROM rag.answer a "
             "UNION ALL SELECT row_to_json(s)::text FROM rag.answer_source s"
         ).fetchall()
     assert len(rows) == 6
-    assert all(FAKE_KEY not in text for (text,) in rows)
+    assert all(SERVER_TEXT not in text for (text,) in rows)
 
 
 @pytest.mark.db
-def test_missing_usage_is_recorded_as_missing(corpus: str, tmp_path: Path) -> None:
+def test_missing_usage_is_recorded_as_missing(corpus: str) -> None:
     reply = Reply("Cancellation [1].", "m-2506", None, None, "stop")
     with psycopg.connect(corpus, connect_timeout=5) as conn:
-        answer_id = record.record_answer(conn, _context(tmp_path), finish(_prepared(), reply), latency_ms=1)
+        answer_id = record.record_answer(conn, _context(), finish(_prepared(), reply), latency_ms=1)
         tokens = conn.execute("SELECT prompt_tokens, completion_tokens FROM rag.answer WHERE id = %s", [answer_id])
         assert tokens.fetchone() == (None, None)
 

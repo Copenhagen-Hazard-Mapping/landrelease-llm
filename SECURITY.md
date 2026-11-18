@@ -22,18 +22,15 @@ repository ships no documents: you ingest documents of your own, described in yo
   loopback hosts only, keep CORS and XSRF protection on, and keep the agent API off.
 - **Remote access only through an SSH tunnel** to that loopback port. Never publish the port.
 - **No login.** Anyone who can reach the port can use the interface, its documents and its model choices.
-- **The local model only, by default.** The committed rules (`answer/rules/answer.json`) offer only the local model,
-  and no command sends a document passage to an external API: the Ask page and `ask --answer` use the rules' entries,
-  and without `LLM_BASE_URL` no API request is made. An operator who adds an external entry and sets `LLM_BASE_URL`
-  opts in; such an entry may be sent `public` documents only.
-- **The sensitivity of each document is the operator's call.** A document's `sensitivity` in `documents.json` decides
-  which model may receive it: the local model may receive public and internal documents, an external model public
-  ones only. Mark a document `public` only if its terms allow sending it to an external API. The code enforces the
-  allowlists; it cannot tell whether a label is right.
-- **Local services only, unless the operator configures an external API.** The database URLs read from `.env` are
-  refused unless they point to loopback; Alembic's `-x target=production` reads `DATABASE_URL` from the operator's
-  own shell only. The local model must be served on loopback. The local clients ignore proxy variables; the
-  OpenAI-compatible client honours them, since it carries public text only.
+- **Local models only.** The Ask page and `ask --answer` answer with the models of `answer/rules/answer.json`, and
+  each must be served by Ollama on loopback: an entry with another client or a base URL that is not loopback is
+  refused when the rules load. No command sends a document passage or a question to an external API.
+- **The sensitivity of each document is the operator's call.** A document's `sensitivity` in `documents.json` and
+  each model's `sensitivity` list decide which documents a model may receive. The code enforces the allowlists; it
+  cannot tell whether a label is right.
+- **Local services only.** The database URLs read from `.env` are refused unless they point to loopback; Alembic's
+  `-x target=production` reads `DATABASE_URL` from the operator's own shell only. The local model must be served on
+  loopback, and the local clients ignore proxy variables.
 - **Personal data is the operator's to manage.** The documents and the incident corpus can contain personal data.
   What masking covers, where the tool stores such data and what to delete are listed under
   [Personal data](README.md#personal-data) in the README.
