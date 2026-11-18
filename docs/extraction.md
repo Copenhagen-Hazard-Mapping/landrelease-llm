@@ -14,12 +14,14 @@ The model is Gemma 4 26B A4B, run locally with Ollama. No extraction text goes t
 dataset is the Action on Armed Violence (AOAV) explosive-violence records for one country. Each run is evaluated against
 AOAV's own coding, translated through a crosswalk where needed. That coding is a reference, not ground truth.
 
-**Terms of the AOAV data.** Attribution: "Source: Action on Armed Violence (AOAV), explosive violence data". AOAV's
-terms of use are to be confirmed by CHM. Until they are, the data and the outputs derived from it are for internal use
-only. The repository holds no AOAV record and no rule derived from the records: the field mapping, the mine stratum's
-rule and the province aliases are in the private rules folder (`PRIVATE_RULES_DIR`). The tests and the docs name AOAV's
-field names and three of its category labels, to describe the format the reader expects. The layers handed over to
-LandRelease place each record at its town, so their points are town centroids, never incident locations.
+**Terms of the AOAV data.** Attribution: "Source: Action on Armed Violence (AOAV), explosive violence data". AOAV
+publishes the data under a Creative Commons Attribution licence (CC BY); AOAV is credited as the source with the
+attribution above (CHM's decision of 2026-11-16). Whether the outputs derived from the data may be shared is a separate
+decision, not taken yet; until it is, they are for internal use only. The repository holds no AOAV record and no rule
+derived from the records: the field mapping, the mine stratum's rule and the province aliases are in the private rules
+folder (`PRIVATE_RULES_DIR`). The tests and the docs name AOAV's field names and three of its category labels, to
+describe the format the reader expects. The layers handed over to LandRelease place each record at its town, so their
+points are town centroids, never incident locations.
 
 This document describes the code as of commit `2d8b97a`. Commands are run from the repository root.
 

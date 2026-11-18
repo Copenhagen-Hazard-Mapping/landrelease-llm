@@ -7,7 +7,7 @@
   loopback only. AF_UNIX stays allowed. A DNS lookup is refused for anything but a loopback name or an IP literal.
   A refusal is `pytest.fail`, a `BaseException`, and is also recorded, so a refusal the code swallows still fails
   the test afterwards.
-- **Environment.** The Mistral key, every proxy variable, the libpq variables that would reach another server, and
+- **Environment.** Every proxy variable, the libpq variables that would reach another server, and
   `DATABASE_URL` are removed for the whole session.
 - **`.env`.** `db` tests read a private copy holding only the two test-database keys, refused unless both URLs pass
   the test guard (loopback, port 5433, `*_test`) and neither names the database `DATABASE_URL` names.
@@ -41,7 +41,7 @@ from landrelease_llm.database import (
 LOOPBACK_NAMES = frozenset({"localhost", "localhost."})
 INTERNET = (socket.AF_INET, socket.AF_INET6)
 #: Removed for the whole session, besides every `*_proxy` variable in any case.
-REMOVED_VARIABLES = ("MISTRAL_API_KEY", "PGHOST", "PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "DATABASE_URL")
+REMOVED_VARIABLES = ("PGHOST", "PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "DATABASE_URL")
 #: The only `.env` keys a `db` test sees, by explicit allowlist.
 TEST_DATABASE_KEYS = (TEST_URL_KEY, TEST_ADMIN_URL_KEY)
 PRODUCTION_KEY = "DATABASE_URL"

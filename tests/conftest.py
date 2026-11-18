@@ -6,7 +6,7 @@
 Isolation (M-17, rules in `isolation.py`), for the whole session:
 - no test opens a socket off this machine, and a test not marked `db` none at all, loopback included; DNS only for
   loopback names and IP literals;
-- the Mistral key, every proxy variable, `PGHOST`, `PGHOSTADDR`, `PGSERVICE`, `PGSERVICEFILE` and `DATABASE_URL`
+- every proxy variable, `PGHOST`, `PGHOSTADDR`, `PGSERVICE`, `PGSERVICEFILE` and `DATABASE_URL`
   are removed (`DATABASE_URL` is read first, for one comparison);
 - no test reads the developer's `.env`. Tests not marked `db` see an absent file as `database.ENV_FILE`. Tests
   marked `db`, and Alembic's `migrations/env.py` under them, see a

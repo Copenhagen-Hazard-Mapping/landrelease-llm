@@ -41,7 +41,8 @@ MINE_LAYER = "aoav_mine"
 CONTROL_LAYER = "aoav_any"
 SCHEMA = "landrelease-llm/aoav-layer/1"
 TERMS = (
-    "Derived from AOAV explosive violence data. Terms of use not settled for public release (2026-10-21). "
+    "Source: Action on Armed Violence (AOAV), explosive violence data, published by AOAV under CC BY (CHM, "
+    "2026-11-16). Outputs for internal use until CHM decides on sharing. "
     "Points are town centroids, not incident locations."
 )
 ID_FIELD = "event_id"

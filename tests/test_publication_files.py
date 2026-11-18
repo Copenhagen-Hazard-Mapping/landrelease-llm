@@ -65,6 +65,33 @@ def test_the_readme_links_the_security_policy() -> None:
     assert "[`SECURITY.md`](SECURITY.md)" in (REPO / "README.md").read_text(encoding="utf-8")
 
 
+#: CHM item 9 (2026-11-16): reports go privately to both maintainers through the Security tab; no person, no address.
+REPORTING = (
+    "Report a suspected vulnerability privately to the maintainers at Copenhagen Hazard Mapping and GeoLambda GmbH, "
+    "through GitHub's private vulnerability reporting: on the repository page, open the **Security** tab and choose "
+    "**Report a vulnerability**. Do not use public issues, pull requests or discussions for vulnerabilities."
+)
+MAIL_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+
+
+def test_the_security_policy_sends_reports_to_both_maintainers_through_the_security_tab() -> None:
+    text = (REPO / "SECURITY.md").read_text(encoding="utf-8")
+    assert REPORTING in " ".join(text.split())
+    assert not MAIL_ADDRESS.search(text)
+
+
+def test_the_readme_sends_reports_to_the_maintainers_through_the_security_tab() -> None:
+    readme = " ".join((REPO / "README.md").read_text(encoding="utf-8").split())
+    assert "privately, to the maintainers, through the repository's **Security** tab" in readme
+
+
+def test_the_citation_version_is_the_package_version() -> None:
+    """Both change together at release (owner); nothing else pins them equal."""
+    citation = re.search(r"^version: (\S+)$", (REPO / "CITATION.cff").read_text(encoding="utf-8"), re.MULTILINE)
+    package = re.search(r'^version = "([^"]+)"$', (REPO / "pyproject.toml").read_text(encoding="utf-8"), re.MULTILINE)
+    assert citation and package and citation.group(1) == package.group(1)
+
+
 def test_the_readme_starts_the_container_with_an_env_file_never_a_password_on_the_command_line() -> None:
     """M-16 (Phase 8): a password given with `-e` stays in the shell history and in `ps`."""
     readme = (REPO / "README.md").read_text(encoding="utf-8")
@@ -81,3 +108,9 @@ def test_the_test_image_pins_its_base_by_digest_and_pg_textsearch_by_commit() ->
     assert re.search(r"^ARG PGTS_COMMIT=[0-9a-f]{40}$", text, re.MULTILINE)
     assert 'git -C /tmp/pgts checkout --detach "${PGTS_COMMIT}"' in text
     assert 'test "$(git -C /tmp/pgts rev-parse HEAD)" = "${PGTS_COMMIT}"' in text
+
+
+def test_the_citation_names_the_repository_by_its_address() -> None:
+    """The repository keeps its address when it goes public (owner, 2026-11-18)."""
+    text = (REPO / "CITATION.cff").read_text(encoding="utf-8")
+    assert 'repository-code: "https://github.com/Copenhagen-Hazard-Mapping/landrelease-llm"\n' in text

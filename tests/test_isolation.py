@@ -110,7 +110,7 @@ def test_db_tests_get_only_the_two_test_database_keys() -> None:
         "TEST_DATABASE_URL": TEST_URL,
         "TEST_ADMIN_DATABASE_URL": ADMIN_URL,
         "DEV_DATABASE_URL": "postgresql://u@127.0.0.1:5433/landrelease_llm_dev",
-        "MISTRAL_API_KEY": "sk-not-a-real-key",
+        "OTHER_SETTING": "not-a-test-database-key",
     }
     assert select_test_database_values(env, None) == {
         "TEST_DATABASE_URL": TEST_URL,

@@ -80,6 +80,20 @@ def test_no_shipped_file_names_an_external_provider_or_its_settings() -> None:
         assert not named, f"{path.relative_to(REPO)} names {named}"
 
 
+#: The test files that may still name an external provider, each for the reason given.
+TESTS_NAMING_A_PROVIDER = {
+    "test_local_only.py": "the checks of this file",
+    "test_extraction_client.py": "the external API's URL, among the base URLs the loopback check refuses",
+    "test_migration_0005.py": "answers recorded before the removal, which the migration keeps readable",
+    "test_ui_app.py": "the variables the external client read, set to show that the page ignores them",
+}
+
+
+def test_a_test_file_names_an_external_provider_only_for_a_stated_reason() -> None:
+    naming = [path.name for path in sorted((REPO / "tests").rglob("*.py")) if PROVIDER.search(path.read_text("utf-8"))]
+    assert naming == sorted(TESTS_NAMING_A_PROVIDER)
+
+
 def test_the_committed_rules_hold_no_external_allowance() -> None:
     assert "external_sensitivity" not in load_answer_rules()
 

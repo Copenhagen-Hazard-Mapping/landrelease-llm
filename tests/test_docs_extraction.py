@@ -93,7 +93,10 @@ def test_it_and_the_provenance_state_the_aoav_terms_and_internal_use() -> None:
     provenance = (REPO / "PROVENANCE.md").read_text(encoding="utf-8")
     for text in (" ".join(_text().split()), " ".join(provenance.split())):
         assert '"Source: Action on Armed Violence (AOAV), explosive violence data"' in text
-        assert "terms of use are to be confirmed by CHM" in text
+        # CHM item 10 (2026-11-16): AOAV publishes under CC BY and is credited; sharing the outputs is still open.
+        assert "AOAV publishes the data under a Creative Commons Attribution licence (CC BY)" in text
+        assert "is credited as the source with the attribution above" in text
+        assert "to be confirmed by CHM" not in text
         assert "internal use only" in text
         assert "The repository holds no AOAV record and no rule derived from the records" in text
         assert "in the private rules folder (`PRIVATE_RULES_DIR`)" in text

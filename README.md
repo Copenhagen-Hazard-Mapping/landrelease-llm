@@ -551,8 +551,8 @@ control):
 It reads `EXTRACT_CORPUS_FILE`, the class table in `EXPORT_CLASSES_FILE` and writes into `EXPORT_LAYER_DIR`. It refuses
 a run that is not complete or a corpus whose SHA-256 is not the one the run recorded. AOAV places every record at a
 town centroid, so a point is a town with reported incidents, never an incident location. Each layer's `metadata`
-records the run, the corpus hash, the class rules, the counts and the terms of use; AOAV's terms are not settled for
-public release, so the layers are for internal use.
+records the run, the corpus hash, the class rules, the counts and the terms of use. Whether the layers may be shared is
+not decided yet, so they are for internal use.
 
 ## Tests
 
@@ -582,8 +582,8 @@ Lint and format checks:
 
 ## Known limitations
 
-The operating assumptions and the known security limitations are in [`SECURITY.md`](SECURITY.md), with how to report a
-vulnerability.
+The operating assumptions and the known security limitations are in [`SECURITY.md`](SECURITY.md). Report a
+vulnerability privately, to the maintainers, through the repository's **Security** tab (see `SECURITY.md`).
 
 - **The model sees only the retrieved chunks.** It gets the top 10 of the retrieval (`sources_k` in
   `src/landrelease_llm/answer/rules/answer.json`). When the passage that answers the question is not among them, the

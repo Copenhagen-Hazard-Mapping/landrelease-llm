@@ -28,5 +28,4 @@ authors:
   - name: Copenhagen Hazard Mapping
     website: https://chm.ngo
 license: Apache-2.0
-# TODO: add repository-code once the GitHub repository exists.
-# Deliberately left out rather than guessed.
+repository-code: "https://github.com/Copenhagen-Hazard-Mapping/landrelease-llm"

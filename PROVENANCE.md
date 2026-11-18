@@ -81,11 +81,12 @@ Each read from the installed package's metadata; added in the Gate 1 phase that 
 ### AOAV explosive-violence records
 
 - **Attribution:** "Source: Action on Armed Violence (AOAV), explosive violence data".
-- **Terms:** AOAV's terms of use are to be confirmed by CHM. Until they are, the data and the outputs derived from it
-  are for internal use only. The repository holds no AOAV record and no rule derived from the records: the field
-  mapping, the mine stratum's rule and the province aliases are in the private rules folder (`PRIVATE_RULES_DIR`).
-  The tests and the docs name AOAV's field names and three of its category labels, to describe the format the reader
-  expects.
+- **Terms:** AOAV publishes the data under a Creative Commons Attribution licence (CC BY); AOAV is credited as the
+  source with the attribution above (CHM's decision of 2026-11-16). Whether the outputs derived from the data may be
+  shared is a separate decision, not taken yet; until it is, they are for internal use only. The repository holds no
+  AOAV record and no rule derived from the records: the field mapping, the mine stratum's rule and the province aliases
+  are in the private rules folder (`PRIVATE_RULES_DIR`). The tests and the docs name AOAV's field names and three of its
+  category labels, to describe the format the reader expects.
 - **Used for:** the record extraction ([`docs/extraction.md`](docs/extraction.md)) and the layers handed over to
   LandRelease, whose points are town centroids, never incident locations.
 
