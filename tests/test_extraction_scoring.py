@@ -75,7 +75,7 @@ def _actor(stable_id: str, confidence: str = "high", evidence: str = "the actor"
     return {"perpetrator": answer(stable_id, evidence, confidence)}
 
 
-# The DATASET: A-1 actor > A-2 army > A-3 armyNorth; A-1 > A-4 gang; A-1 > A-5 groupX.
+# The actor hierarchy: A-1 actor > A-2 army > A-3 armyNorth; A-1 > A-4 gang; A-1 > A-5 groupX.
 PERPETRATORS: dict[str, Case] = {
     "P1": ({"perpetratorGroup": "Northern army"}, _actor("A-3")),  # correct
     "P2": ({"perpetratorGroup": "Northern army"}, _actor("A-2")),  # more general
