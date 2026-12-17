@@ -3,7 +3,7 @@
 
 [project]
 name = "landrelease-llm"
-version = "0.1.0"
+version = "0.2.0"
 description = "Retrieval and extraction over mine-action documents for Copenhagen Hazard Mapping, backed by PostgreSQL"
 readme = "README.md"
 requires-python = ">=3.11"
