@@ -571,7 +571,7 @@ The full suite needs the local container. The tests marked `db` create `landrele
 .venv/bin/python -m pytest -q
 ```
 
-It ends with `<n> passed`. The tests never touch `landrelease_llm_dev`, and never read your `.env`.
+It ends with `<n> passed`. The tests take only the two test-database keys from your `.env` and give the code a private copy of them; they never touch `landrelease_llm_dev`.
 
 Lint and format checks:
 
